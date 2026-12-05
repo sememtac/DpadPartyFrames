@@ -8,3 +8,6 @@ media/**/*.zip
 .release/
 __pycache__/
 .venv/
+
+# Raw in-game screenshots: other players' names show; blur them for a listing copy.
+media/listing/raw/
