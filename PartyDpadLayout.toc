@@ -1,12 +1,14 @@
 ## Interface: 16001
 ## Title: Party D-pad Layout
-## Notes: Lays Forever Unit Frames' party frames out like the D-pad: party1 up, party2 right, party3 down, party4 left.
+## Notes: Lays your party frames out like the D-pad - party1 up, party2 right, party3 down, party4 left - so the controller's party targeting matches the screen.
 ## Author: Catmemes
 ## Version: @project-version@
 ## SavedVariables: PartyDpadLayoutDB
-## Dependencies: ForeverUnitFrames
+## OptionalDeps: ForeverUnitFrames
 ## X-License: MIT
 ## X-Website: https://github.com/sememtac/PartyDpadLayout
 ## IconTexture: Interface\AddOns\PartyDpadLayout\media\icon
 
 Core.lua
+Headers.lua
+Blizzard.lua

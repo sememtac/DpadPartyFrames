@@ -90,8 +90,9 @@ function S.new(world)
 		end,
 		format = string.format,
 		SecureCmdOptionParse = function(options)
-			assert(options == "[combat] 1; 0", "SecureCmdOptionParse: only [combat] is emulated")
-			return world.inCombat() and "1" or "0"
+			local inCombat, otherwise = options:match("^%[combat%]%s*([^;]+);%s*(.+)$")
+			assert(inCombat, "SecureCmdOptionParse: only \"[combat] a; b\" is emulated")
+			return world.inCombat() and inCombat or otherwise
 		end,
 	}
 	-- Plain Lua functions the restricted environment also has.
@@ -116,6 +117,7 @@ function S.new(world)
 				return frameFor().attrs[k]
 			end,
 			ClearAllPoints = function() frameFor():ClearAllPoints() end,
+			GetRect = function() return frameFor():GetRect() end,
 			-- RestrictedFrames.lua's HANDLE:SetPoint.
 			SetPoint = function(_, point, relframe, relpoint, x, y)
 				if type(relpoint) == "number" then relpoint, x, y = nil, relpoint, x end

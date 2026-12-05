@@ -1,5 +1,13 @@
 # Party D-pad Layout
 
+## 0.3.0
+
+- Works with any party frames built on Blizzard's group header - Forever Unit Frames and most unit frame addons -
+  found by themselves; Forever Unit Frames is no longer required.
+- Works with Blizzard's own party frames, classic and raid-style (you in the middle). In combat, after someone joins
+  or leaves, they're back in place within a fifth of a second.
+- A party block that restyles itself through its settings still updates at once.
+
 ## 0.2.1
 
 - The party block no longer lays itself out five times a second: Blizzard's visibility driver (which hides

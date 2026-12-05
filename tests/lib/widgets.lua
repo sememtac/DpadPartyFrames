@@ -26,6 +26,16 @@ function Region:SetPoint(...)
 end
 function Region:ClearAllPoints() self.point = nil; self.points = {} end
 function Region:GetNumPoints() return self.points and #self.points or 0 end
+-- A stand-in for the laid-out rect (left, bottom, width, height): there's no layout engine here, so it's made from
+-- the first anchor - the same anchor gives the same rect, any other a different one.
+function Region:GetRect()
+	local p = self.points and self.points[1]
+	if not p then return nil end
+	local key = tostring(p[1]) .. "|" .. tostring(p[2] and (p[2].name or tostring(p[2]))) .. "|" .. tostring(p[3])
+	local h = 0
+	for i = 1, #key do h = (h * 31 + key:byte(i)) % 1000003 end
+	return (tonumber(p[4]) or 0) + h, (tonumber(p[5]) or 0) - h, self.width or 0, self.height or 0
+end
 function Region:GetPoint(i)
 	local p = self.points and self.points[i or 1]
 	if p then return unpack(p) end
@@ -120,6 +130,7 @@ function Frame:RegisterEvent(e)
 	if self.protected and world.inCombat() and not W.inSecure then W.blockedMessages = (W.blockedMessages or 0) + 1; return end
 	self.events[e] = true
 end
+function Frame:IsEventRegistered(e) return self.events[e] == true end
 function Frame:UnregisterEvent(e)
 	if self.protected and world.inCombat() and not W.inSecure then W.blockedMessages = (W.blockedMessages or 0) + 1; return end
 	self.events[e] = nil

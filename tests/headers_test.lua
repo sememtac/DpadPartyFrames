@@ -1,4 +1,5 @@
--- Party D-pad Layout: behaviour tests against mocks of the game's widgets. Run: tests/run.sh (from the repo root).
+-- Party D-pad Layout, Headers.lua: party frames a SecureGroupHeaderTemplate makes - Forever Unit Frames' party block
+-- as the fixture. Behaviour tests against mocks of the game's widgets. Run: tests/run.sh (from the repo root).
 local lib = debug.getinfo(1, "S").source:gsub("^@", ""):gsub("[^/\\]*$", "") .. "lib/"
 local H = dofile(lib .. "harness.lua")
 local W = dofile(lib .. "widgets.lua")
@@ -39,6 +40,21 @@ local R = S.new({ inCombat = function() return world.combat end, GetActionInfo =
 	enterSecure = function() local was = W.inSecure; W.inSecure = true; return was end,
 	leaveSecure = function(was) W.inSecure = was end })
 
+-- Blizzard's functions the addon hooks (hooksecurefunc: the original, then the hook) or calls.
+function hooksecurefunc(a, b, c)
+	local t, name, hook = _G, a, b
+	if type(a) == "table" then t, name, hook = a, b, c end
+	local original = assert(t[name], "hooksecurefunc: no " .. tostring(name))
+	t[name] = function(...)
+		local r = { original(...) }
+		hook(...)
+		return unpack(r)
+	end
+end
+RegisterStateDriver = R.registerStateDriver
+SecureHandlerSetFrameRef = R.setFrameRef
+function CompactRaidGroup_UpdateLayout() end
+
 -- The next frame: the timers due.
 local function nextFrame()
 	local due = world.timers
@@ -78,13 +94,26 @@ local function configure(self, secure)
 		button:Show()
 		previous = button
 	end
-	for i = #roster + 1, #buttons do
-		buttons[i]:Hide()
-		buttons[i]:ClearAllPoints()
-		buttons[i]:SetAttribute("unit", nil)
+	local spare = #roster + 1
+	while self.attrs["child" .. spare] do
+		local button = self.attrs["child" .. spare]
+		button:Hide()
+		button:ClearAllPoints()
+		button:SetAttribute("unit", nil)
+		spare = spare + 1
 	end
 	local first = self.attrs.child1
 	self.child1AtWidth = first.point and { unpack(first.point) }
+	W.inSecure = was
+end
+-- SecureGroupHeader_Update: a pass. The header's events and attribute changes run it by name
+-- (SecureGroupHeader_OnEvent / _OnAttributeChanged), as secure code; its OnShow has it bound since the header was
+-- made (the template's function=).
+function SecureGroupHeader_Update(self) configure(self, W.inSecure) end
+local function asSecure(fn, ...)
+	local was = W.inSecure
+	W.inSecure = true
+	fn(...)
 	W.inSecure = was
 end
 local function makeHeader()
@@ -95,11 +124,12 @@ local function makeHeader()
 	header:SetPoint("TOPLEFT", UIParent, "CENTER", -680, 80)
 	header:RegisterEvent("GROUP_ROSTER_UPDATE")
 	header:RegisterEvent("UNIT_NAME_UPDATE")
-	header.scripts.OnShow = function(self) configure(self, W.inSecure) end
-	header.scripts.OnEvent = function(self) if self:IsVisible() then configure(self, true) end end
+	local update = SecureGroupHeader_Update
+	header.scripts.OnShow = function(self) update(self) end
+	header.scripts.OnEvent = function(self) if self:IsVisible() then asSecure(SecureGroupHeader_Update, self) end end
 	header.scripts.OnAttributeChanged = function(self, name)
 		if name == "_ignore" or self.attrs._ignore then return end
-		if self:IsVisible() then configure(self, true) end
+		if self:IsVisible() then asSecure(SecureGroupHeader_Update, self) end
 	end
 	buttons = {}
 	for i = 1, 5 do
@@ -181,7 +211,7 @@ fuf.scripts.OnEvent = function()
 end
 W.fireEvent("PLAYER_REGEN_ENABLED")
 check(at(unitButton("party2")) == LINE2, "(the mock header lines the block up)")
-nextFrame() -- Attach
+nextFrame() -- set up, out of the pass that found it
 check(header.events.UNIT_NAME_UPDATE == nil, "the header no longer hears UNIT_NAME_UPDATE")
 check(header.events.GROUP_ROSTER_UPDATE == true, "...but still GROUP_ROSTER_UPDATE (roster changes, in combat too)")
 check(snippetsOff(), "no snippets out of combat")
@@ -415,6 +445,94 @@ world.combat = false
 W.fireEvent("PLAYER_REGEN_ENABLED")
 check(snippetsOff() and header.events.UNIT_NAME_UPDATE == true and at(unitButton("party2")) == LINE2, "...then FUF's line, its events back, no snippets")
 SlashCmdList.PARTYDPADLAYOUT("on")
+nextFrame()
+
+-- ---- any addon's header ------------------------------------------------------------------------------------------
+-- Another addon's party block: a row (point LEFT, xOffset between members), anchored by its centre, sorted by
+-- name, its buttons with a refreshUnitChange snippet of their own, shown by its visibility driver.
+local OWN = 'self:SetAttribute("own-ran", (self:GetAttribute("own-ran") or 0) + 1)'
+local other = W.CreateFrame("Frame", "OtherUFParty", UIParent, "SecureGroupHeaderTemplate")
+other.protected, other.shown = true, false
+other.attrs = { point = "LEFT", xOffset = 4, yOffset = 0, columnSpacing = 10, sortMethod = "NAME" }
+other:SetPoint("CENTER", UIParent, "CENTER", 200, 0)
+other:RegisterEvent("GROUP_ROSTER_UPDATE")
+other:RegisterEvent("UNIT_NAME_UPDATE")
+do
+	local update = SecureGroupHeader_Update
+	other.scripts.OnShow = function(self) update(self) end
+	other.scripts.OnEvent = function(self) if self:IsVisible() then asSecure(SecureGroupHeader_Update, self) end end
+	other.scripts.OnAttributeChanged = function(self, name)
+		if name == "_ignore" or self.attrs._ignore then return end
+		if self:IsVisible() then asSecure(SecureGroupHeader_Update, self) end
+	end
+end
+local otherButtons = {}
+for i = 1, 4 do
+	local button = W.CreateFrame("Button", "OtherUFPartyUnitButton" .. i, other, "SecureUnitButtonTemplate")
+	button.protected, button.shown = true, false
+	button:SetSize(100, 40)
+	button.attrs.refreshUnitChange = OWN
+	other.attrs["child" .. i] = button
+	otherButtons[i] = button
+end
+local function atOther(unit)
+	for _, b in ipairs(otherButtons) do
+		if b.attrs.unit == unit and b.point then
+			return table.concat({ tostring(b.point[1]), b.point[2] == other and "other" or "?", tostring(b.point[3]), tostring(b.point[4]), tostring(b.point[5]) }, " ")
+		end
+	end
+	return "(nowhere)"
+end
+roster = { "party1", "party2", "party3", "party4" }
+asSecure(function() other:Show() end)
+nextFrame() -- set up, out of the pass that found it
+-- 100 x 40 buttons, 4 apart side by side (the side gap is 0 since "gap -5" above), 10 between rows; the cross
+-- centred on the header's anchor (its centre): 204 x 140, so its left edge 102 left of it, its top 70 above it;
+-- LEFT is half a button down.
+check(atOther("party1") == "LEFT other CENTER -50 50", "another addon's header: party1 up, centred on its anchor: " .. atOther("party1"))
+check(atOther("party2") == "LEFT other CENTER 2 0" and atOther("party4") == "LEFT other CENTER -102 0", "party2 right, party4 left: " .. atOther("party2") .. ", " .. atOther("party4"))
+check(atOther("party3") == "LEFT other CENTER -50 -50", "party3 down")
+check(other.attrs._ignore == "partydpad", "its \"_ignore\" on")
+check(other.events.UNIT_NAME_UPDATE == true, "sorted by name: it keeps hearing UNIT_NAME_UPDATE")
+-- Its addon changes the spacing with an attribute (no Show): the pass "_ignore" held back comes next frame.
+p = passes
+other:SetAttribute("xOffset", 8)
+check(passes == p, "(an attribute change makes no pass while \"_ignore\" is on...)")
+check(atOther("party2") == "LEFT other CENTER 4 0", "...but the cross follows the new spacing at once: " .. atOther("party2"))
+nextFrame()
+check(passes == p + 1, "...and the header gets its pass next frame, as without \"_ignore\"")
+-- Combat: its own snippet runs, then this addon's.
+W.fireEvent("PLAYER_REGEN_DISABLED")
+world.combat = true
+W.blockedMessages = 0
+otherButtons[2].attrs["own-ran"] = nil
+rosterUpdate("party1", "party2", "party3")
+check(otherButtons[2].attrs["own-ran"] == 1 and atOther("party2") == "LEFT other CENTER 4 0", "in combat: its own snippet ran, and the button went to its place")
+check(W.blockedMessages == 0, "nothing refused")
+world.combat = false
+W.fireEvent("PLAYER_REGEN_ENABLED")
+check(otherButtons[1].attrs.refreshUnitChange == OWN and otherButtons[4].attrs.refreshUnitChange == OWN, "after combat: its own snippet back as it was")
+rosterUpdate("party1", "party2", "party3", "party4")
+nextFrame()
+
+-- A raid group's header (raid units) is never taken on.
+local raidHeader = W.CreateFrame("Frame", "OtherUFRaidGroup1", UIParent, "SecureGroupHeaderTemplate")
+raidHeader.protected = true
+raidHeader.attrs = { point = "TOP", yOffset = 0 }
+raidHeader:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 10, -10)
+for i = 1, 5 do
+	local button = W.CreateFrame("Button", nil, raidHeader, "SecureUnitButtonTemplate")
+	button.protected = true
+	button:SetSize(80, 30)
+	raidHeader.attrs["child" .. i] = button
+end
+local saved = roster
+roster = { "raid1", "raid2", "raid3", "raid4", "raid5" }
+asSecure(SecureGroupHeader_Update, raidHeader)
+nextFrame()
+check(raidHeader.attrs._ignore == nil and raidHeader.attrs.child2.point[2] == raidHeader.attrs.child1, "a raid group's header: left as it is")
+roster = saved
+rosterUpdate("party1", "party2", "party3", "party4")
 nextFrame()
 
 check(#W.violations == 0, "nothing done that Blizzard's widgets refuse (" .. table.concat(W.violations, ", ") .. ")")
