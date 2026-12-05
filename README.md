@@ -4,14 +4,43 @@ Lays Forever Unit Frames' party frames out like the D-pad: party1 up, party2 rig
 
 For World of Warcraft (Interface 16001).
 
+Needs [Forever Unit Frames](https://www.curseforge.com/wow/addons/forever-unit-frames) for the party frames, and
+Settings > Gamepad > "Party Targeting" on (`GamepadUsePartyTargeting`), the mode where holding the friendly
+targeting shoulder turns the D-pad into party1 up, party2 right, party3 down, party4 left.
+
+```
+        [party1]                        [party1]
+[party4]        [party2]        [party4][player][party2]
+        [party3]                        [party3]
+  player not in the block         FUF's "show player" on
+```
+
 ## Using it
 
-`/partydpad` - says whether it's on; `/partydpad on` / `/partydpad off`.
+`/partydpad` - says whether it's on; `/partydpad on` / `/partydpad off`. Move the block with FUF's movers as
+before (`/fuf unlock`); the cross hangs from the block's corner the way FUF grows it (top-left by default).
 
 ## How it works
 
-(What it hooks or listens to, and why it's safe to - the Blizzard code it relies on, and what it never
-touches.)
+FUF's party block is a `SecureGroupHeaderTemplate` header (`ForeverUnitFramesParty`). Blizzard's
+`configureChildren` (SecureGroupHeaders.lua) lines its buttons up whenever it is shown, the roster changes or
+an attribute is set. The addon post-hooks the header's OnShow / OnHide / OnEvent / OnAttributeChanged
+(`HookScript`), and on the next frame moves each shown button to its unit's place: `party1`..`party4` by
+Blizzard's mapping (FriendlyTargetingActionBar.lua), `player` in the middle. Placement goes by the button's
+`unit` attribute, so FUF's sort by role doesn't matter. Spacing comes from the header's own attributes
+(`yOffset` / `xOffset` between members, `columnSpacing` between lines), so castbars, party targets and pets
+FUF fits between frames still fit.
+
+- Out of combat only: the buttons are protected. In combat it waits for `PLAYER_REGEN_ENABLED`.
+- Each button gets one anchor, on the header's own `point` attribute: if the header lines the block up again
+  in combat (someone joins or leaves), its SetPoint replaces this one cleanly, and the cross comes back
+  after combat.
+- A raid in the block (any unit that isn't party1-4 / player): FUF's layout is left alone.
+- FUF's test mode (its `ForeverUnitFramesPartyTest1..5` members) is arranged the same way.
+- It writes only FUF's frames' anchors; nothing of Blizzard's gamepad UI.
+
+Limits: FUF's mover and options outline still show the block as a column; pets in FUF's "list" layout hang
+under the header's bottom (pets "beside" their member follow it).
 
 ## Tests
 
@@ -20,4 +49,11 @@ own process. `static`: the TOC, the package, every file valid Lua 5.1 and readin
 to. The other suites: the addon's behaviour against mocks of the game's widgets. Only the game can confirm:
 
 - [ ] It loads with no Lua error (`/console scriptErrors 1` first).
-- [ ] `/partydpad` answers; `/partydpad off` / `on` stick across `/reload`.
+- [ ] In a party: the frames form the diamond, and RB/LB (friendly modifier) + each D-pad direction targets
+      the member placed in that direction.
+- [ ] Someone joins / leaves out of combat: the diamond holds. In combat: no "Interface action failed"; the
+      block may line up until combat ends, then the diamond returns.
+- [ ] FUF test mode (`/fuf` > Test mode) shows the pretend members as a diamond.
+- [ ] `/fuf unlock`: dragging the block moves the whole cross.
+- [ ] `/partydpad off` puts FUF's column back at once; `on` brings the diamond back; both stick across
+      `/reload`.

@@ -4,6 +4,7 @@
 ## Author: Catmemes
 ## Version: @project-version@
 ## SavedVariables: PartyDpadLayoutDB
+## Dependencies: ForeverUnitFrames
 ## X-License: MIT
 ## X-Website: https://github.com/sememtac/PartyDpadLayout
 ## IconTexture: Interface\AddOns\PartyDpadLayout\media\icon
