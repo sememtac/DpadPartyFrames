@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: Party D-pad Layout
+## Notes: Lays Forever Unit Frames' party frames out like the D-pad: party1 up, party2 right, party3 down, party4 left.
+## Author: Catmemes
+## Version: @project-version@
+## SavedVariables: PartyDpadLayoutDB
+## X-License: MIT
+## X-Website: https://github.com/sememtac/PartyDpadLayout
+## IconTexture: Interface\AddOns\PartyDpadLayout\media\icon
+
+Core.lua
