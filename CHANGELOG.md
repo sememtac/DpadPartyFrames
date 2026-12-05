@@ -1,5 +1,11 @@
 # Party D-pad Layout
 
+## 0.3.2
+
+- Each kind of party frame has its own room side by side: 60 for unit frame addons (their buffs and debuffs sit
+  beside the frames), 20 for Blizzard's classic party frames, 8 for its raid-style ones (an even plus).
+  `/partydpad gap <n>` sets one for all; `/partydpad gap reset` goes back to each kind's own.
+
 ## 0.3.1
 
 - Blizzard's raid-style party frames: the cross sits centred under the "Party" title (from the left when raid frames

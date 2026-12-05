@@ -31,6 +31,9 @@ local _, ns = ...;
 
 local CELLS, Setting, Count = ns.CELLS, ns.Setting, ns.Count;
 
+-- Unit frame addons draw buffs and debuffs beside a member (FUF: buffs left, debuffs right): room for them.
+local SIDE_GAP = 60;
+
 -- FUF's test mode: pretend members, ForeverUnitFramesPartyTest1..5, on a plain block where its header would be.
 local FUF_HEADER = "ForeverUnitFramesParty";
 local FUF_TEST_BUTTON = "ForeverUnitFramesPartyTest";
@@ -128,7 +131,7 @@ local function Gaps(header, point)
 	if alongRow then
 		gapX, gapY = along, across;
 	end
-	return gapX + Setting("gap"), gapY;
+	return gapX + ns.SideGap(SIDE_GAP), gapY;
 end
 
 -- FUF's shown test-mode members, in order, and the units they stand for.

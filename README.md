@@ -27,8 +27,11 @@ A unit frame addon that builds its party frames some other way needs its own ada
 
 ## Using it
 
-`/partydpad` - says whether it's on; `/partydpad on` / `/partydpad off`. `/partydpad gap <0-400>` (default 60):
-extra room between the frames side by side, for the buffs and debuffs unit frames draw beside a member.
+`/partydpad` - says whether it's on; `/partydpad on` / `/partydpad off`. `/partydpad gap <0-400>`: extra room
+between the frames side by side, for every kind of party frame; `/partydpad gap reset`: each kind's own again -
+60 for unit frame addons (they draw buffs and debuffs beside a member: FUF buffs left, debuffs right), 20 for
+Blizzard's classic frames (auras along the bottom, growing right; on top of Blizzard's own 10), 8 for its
+raid-style ones (auras inside; the same as between their rows).
 `/partydpad debug`: every 10 s, what reached the party frames (`header attribute <name>`, `header OnEvent
 <event>`, `Blizzard party layout`...), how often a header laid itself out (`header pass`), and how many frames this
 addon moved (`frames moved`). In steady play: no passes, no frames moved.

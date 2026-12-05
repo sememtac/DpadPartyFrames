@@ -196,18 +196,18 @@ local problems = S.staticProblems(classicTicker.attrs["_onstate-tick"], "self,st
 check(#problems == 0, "the ticker's snippet uses only what the restricted environment has (" .. table.concat(problems, "; ") .. ")")
 
 -- ---- classic, out of combat --------------------------------------------------------------------------------------
--- 120 x 52 frames, Blizzard's 10 between them, 10 + 60 side by side: left 0-120, right 190-310, up and down
--- centred over the gap (95), rows 62 apart; from PartyFrame's top-left.
+-- 120 x 52 frames, Blizzard's 10 between them, 10 + 20 side by side (the classic frames' own side gap): left 0-120,
+-- right 150-270, up and down centred over the gap (75), rows 62 apart; from PartyFrame's top-left.
 roster(4)
-check(at(classic[1]) == "TOPLEFT PartyFrame TOPLEFT 95 0", "classic: party1 up: " .. at(classic[1]))
-check(at(classic[2]) == "TOPLEFT PartyFrame TOPLEFT 190 -62", "party2 right: " .. at(classic[2]))
-check(at(classic[3]) == "TOPLEFT PartyFrame TOPLEFT 95 -124", "party3 down: " .. at(classic[3]))
+check(at(classic[1]) == "TOPLEFT PartyFrame TOPLEFT 75 0", "classic: party1 up: " .. at(classic[1]))
+check(at(classic[2]) == "TOPLEFT PartyFrame TOPLEFT 150 -62", "party2 right: " .. at(classic[2]))
+check(at(classic[3]) == "TOPLEFT PartyFrame TOPLEFT 75 -124", "party3 down: " .. at(classic[3]))
 check(at(classic[4]) == "TOPLEFT PartyFrame TOPLEFT 0 -62", "party4 left: " .. at(classic[4]))
-check(classicTicker.attrs.count == 4 and classicTicker.attrs.key2 == "party2" and classicTicker.attrs["x-party2"] == 190
+check(classicTicker.attrs.count == 4 and classicTicker.attrs.key2 == "party2" and classicTicker.attrs["x-party2"] == 150
 	and classicTicker.attrs["frameref-f2"] == classic[2], "the ticker has the frames, their slots and the places")
 -- Blizzard lays them out again: back in the same call.
 roster(3)
-check(at(classic[3]) == "TOPLEFT PartyFrame TOPLEFT 95 -124" and at(classic[1]) == "TOPLEFT PartyFrame TOPLEFT 95 0", "after Blizzard's layout: the cross again at once")
+check(at(classic[3]) == "TOPLEFT PartyFrame TOPLEFT 75 -124" and at(classic[1]) == "TOPLEFT PartyFrame TOPLEFT 75 0", "after Blizzard's layout: the cross again at once")
 
 -- ---- classic, in combat: the ticker -----------------------------------------------------------------------------------
 roster(4)
@@ -222,7 +222,7 @@ check(moves == m, "in combat, nothing moved while nothing changed")
 roster(3)
 check(at(classic[2]) == "TOPLEFT PartyMemberFrame1 BOTTOMLEFT 0 -10", "(Blizzard's column in combat)")
 R.tick()
-check(at(classic[2]) == "TOPLEFT PartyFrame TOPLEFT 190 -62" and at(classic[3]) == "TOPLEFT PartyFrame TOPLEFT 95 -124", "the ticker puts them back: " .. at(classic[2]))
+check(at(classic[2]) == "TOPLEFT PartyFrame TOPLEFT 150 -62" and at(classic[3]) == "TOPLEFT PartyFrame TOPLEFT 75 -124", "the ticker puts them back: " .. at(classic[2]))
 m = moves
 R.tick()
 R.tick()
@@ -231,7 +231,7 @@ check(moves == m, "...and leaves them be")
 classic[2].attrs.unit = "partypet2"
 roster(4)
 R.tick()
-check(at(classic[2]) == "TOPLEFT PartyFrame TOPLEFT 190 -62", "a vehicle's unit swap: the frame keeps its slot's place")
+check(at(classic[2]) == "TOPLEFT PartyFrame TOPLEFT 150 -62", "a vehicle's unit swap: the frame keeps its slot's place")
 classic[2].attrs.unit = "party2"
 check(W.blockedMessages == 0, "nothing refused in combat")
 world.combat = false
@@ -247,13 +247,13 @@ for _, member in ipairs(classic) do member:Hide() end
 CompactPartyFrame = generateCompact()
 compactOrder = { "party2", "player", "party1", "party4", "party3" } -- sorted by role
 W.fireEvent("GROUP_ROSTER_UPDATE")
--- 90 x 36 frames, 60 apart side by side, rows 8 apart; the player in the middle: a plus 390 wide, centred under
--- the 14-high title as Blizzard's column is (its left edge 195 left of the block's top).
+-- 90 x 36 frames, 8 apart every way (auras are inside them); the player in the middle: a plus 286 wide, centred
+-- under the 14-high title as Blizzard's column is (its left edge 143 left of the block's top).
 check(compactAt("player") == "TOPLEFT CompactPartyFrame TOP -45 -58", "raid-style: the player in the middle: " .. compactAt("player"))
 check(compactAt("party1") == "TOPLEFT CompactPartyFrame TOP -45 -14", "party1 over it, under the title, centred on it")
-check(compactAt("party2") == "TOPLEFT CompactPartyFrame TOP 105 -58" and compactAt("party4") == "TOPLEFT CompactPartyFrame TOP -195 -58", "party2 right, party4 left")
+check(compactAt("party2") == "TOPLEFT CompactPartyFrame TOP 53 -58" and compactAt("party4") == "TOPLEFT CompactPartyFrame TOP -143 -58", "party2 right, party4 left, 8 from the middle: " .. compactAt("party2"))
 check(compactAt("party3") == "TOPLEFT CompactPartyFrame TOP -45 -102", "party3 under it")
-check(compactMembers[1].attrs.unit == "party2" and at(compactMembers[1]) == "TOPLEFT CompactPartyFrame TOP 105 -58", "placed by unit: the first member, holding party2, goes right")
+check(compactMembers[1].attrs.unit == "party2" and at(compactMembers[1]) == "TOPLEFT CompactPartyFrame TOP 53 -58", "placed by unit: the first member, holding party2, goes right")
 check(compactTicker.attrs.count == 5 and compactTicker.attrs.key1 == nil and compactTicker.attrs["x-player"] == -45
 	and compactTicker.attrs.corner == "TOP", "its ticker goes by unit, from the block's top")
 -- In combat the sort order changes (someone left); Blizzard re-sorts and lays out its column; the ticker follows the units.
@@ -290,15 +290,24 @@ check(compactAt("party1") == "TOPLEFT CompactPartyFrame TOP -45 -14" and compact
 compactOrder = { "party1", "player", "player", "player", "player" }
 W.fireEvent("GROUP_ROSTER_UPDATE")
 check(at(compactMembers[2]) == "TOPLEFT CompactPartyFrame TOP -45 -58", "Edit Mode: the first player in the middle")
-check(at(compactMembers[3]) == "TOPLEFT CompactPartyFrame TOP 105 -58" and at(compactMembers[4]) == "TOPLEFT CompactPartyFrame TOP -45 -102"
-	and at(compactMembers[5]) == "TOPLEFT CompactPartyFrame TOP -195 -58", "...the others in the free places: right, down, left")
+check(at(compactMembers[3]) == "TOPLEFT CompactPartyFrame TOP 53 -58" and at(compactMembers[4]) == "TOPLEFT CompactPartyFrame TOP -45 -102"
+	and at(compactMembers[5]) == "TOPLEFT CompactPartyFrame TOP -143 -58", "...the others in the free places: right, down, left")
 -- Raid frames in rows (Edit Mode's horizontal groups): the title and the row from the left, so the cross too.
 horizontalGroups = true
 compactOrder = { "player", "party1", "party2", "party3", "party4" }
 W.fireEvent("GROUP_ROSTER_UPDATE")
-check(compactAt("party4") == "TOPLEFT CompactPartyFrame TOPLEFT 0 -58" and compactAt("party1") == "TOPLEFT CompactPartyFrame TOPLEFT 150 -14",
-	"rows: the cross from the block's top-left, under the title: " .. compactAt("party4"))
+check(compactAt("party4") == "TOPLEFT CompactPartyFrame TOPLEFT 0 -58" and compactAt("party1") == "TOPLEFT CompactPartyFrame TOPLEFT 98 -14",
+	"rows: the cross from the block's top-left, under the title: " .. compactAt("party1"))
 horizontalGroups = false
+W.fireEvent("GROUP_ROSTER_UPDATE") -- (Blizzard lays the block out again when the option changes)
+
+-- The side gap: /partydpad gap sets it for every kind of party frame; "gap reset" gives each kind its own again.
+SlashCmdList.PARTYDPADLAYOUT("gap 30")
+check(compactAt("party2") == "TOPLEFT CompactPartyFrame TOP 75 -58" and world.printed[#world.printed]:find("side gap 30", 1, true),
+	"/partydpad gap 30: 30 side by side, and it says so: " .. compactAt("party2"))
+SlashCmdList.PARTYDPADLAYOUT("gap reset")
+check(compactAt("party2") == "TOPLEFT CompactPartyFrame TOP 53 -58" and PartyDpadLayoutDB.gap == nil
+	and world.printed[#world.printed]:find("each kind's own", 1, true), "/partydpad gap reset: each kind's own again")
 
 -- ---- /partydpad off ----------------------------------------------------------------------------------------------------
 compactOrder = { "player", "party1", "party2", "party3", "party4" }

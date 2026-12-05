@@ -56,6 +56,10 @@ ns.TICK_SNIPPET = TICK;
 
 local DRIVER = "[combat] tock; idle";
 
+-- Room side by side: the classic frames draw their auras along the bottom, growing right (AuraFrameContainer,
+-- PartyFrameTemplates.xml), so a little; the raid-style ones draw them inside, so as between the rows.
+local CLASSIC_SIDE_GAP = 20;
+
 -- The tickers: made out of combat (at login, or when the combat a /reload landed in ends) - protected frames.
 local classicTicker, compactTicker;
 
@@ -133,7 +137,7 @@ local function ClassicLayout()
 	-- Blizzard's own room between members (more with party pets shown).
 	local spacing = PartyFrame.spacing or 10;
 	local offsets = ns.Offsets(frames[1]:GetWidth(), frames[1]:GetHeight(), "TOPLEFT", "TOPLEFT",
-		spacing + Setting("gap"), spacing, false, PartyFrame:GetEffectiveScale());
+		spacing + ns.SideGap(CLASSIC_SIDE_GAP), spacing, false, PartyFrame:GetEffectiveScale());
 	Publish(classicTicker, frames, keys, offsets, "TOPLEFT", "TOPLEFT");
 	if PartyFrame:IsVisible() then
 		for i, frame in ipairs(frames) do
@@ -157,7 +161,7 @@ local function CompactMembers()
 	return members;
 end
 
--- Between the rows (Blizzard's raid-style frames touch).
+-- Between the rows (Blizzard's raid-style frames touch), and side by side unless the player set a gap.
 local COMPACT_ROW_GAP = 8;
 
 -- The unit each member's place is for. Edit Mode shows every slot, those without a member as the player
@@ -207,7 +211,7 @@ local function CompactLayout()
 	local top = frame.title and frame.title:GetHeight() or 0;
 	local corner = frame.title and frame.title:GetPoint(1) == "TOPLEFT" and "TOPLEFT" or "TOP";
 	local offsets = ns.Offsets(members[1]:GetWidth(), members[1]:GetHeight(), corner, "TOPLEFT",
-		Setting("gap"), COMPACT_ROW_GAP, true, frame:GetEffectiveScale(), top);
+		ns.SideGap(COMPACT_ROW_GAP), COMPACT_ROW_GAP, true, frame:GetEffectiveScale(), top);
 	Publish(compactTicker, members, nil, offsets, "TOPLEFT", corner);
 	if frame:IsVisible() then
 		local shown = {};

@@ -19,12 +19,11 @@ ns.CELLS = {
 };
 ns.PARTY_UNITS = { "party1", "party2", "party3", "party4" };
 
--- The settings, each with its default (the saved table holds only what the player changed).
+-- The settings, each with its default (the saved table holds only what the player changed). Also "gap": extra
+-- room between the frames side by side (left, right, the player between), for every kind of party frame; unset,
+-- each kind has its own (ns.SideGap).
 local DEFAULTS = {
 	enabled = true,
-	-- Extra room between the frames side by side (left, right, the player between): unit frames draw buffs
-	-- and debuffs beside a member, which in a column have the screen beside them.
-	gap = 60,
 };
 local MAX_GAP = 400;
 
@@ -46,6 +45,16 @@ local function Print(message)
 end
 
 ns.DB, ns.Setting, ns.Print = DB, Setting, Print;
+
+-- The side gap for a kind of party frame: the player's /partydpad gap, else that kind's own (own) - wide for frames
+-- that draw buffs and debuffs beside a member, narrow for those that draw them inside.
+function ns.SideGap(own)
+	local gap = DB().gap;
+	if gap == nil then
+		return own;
+	end
+	return gap;
+end
 
 -- /partydpad debug: what reached the party frames and how many this addon moved, every 10 s.
 local tally;
@@ -183,7 +192,10 @@ SLASH_PARTYDPADLAYOUT1 = "/partydpad";
 SlashCmdList.PARTYDPADLAYOUT = function(message)
 	message = strtrim(message or ""):lower();
 	local gap = tonumber(message:match("^gap%s+(%-?%d+)$"));
-	if message == "debug" then
+	if message == "gap reset" then
+		DB().gap = nil;
+		ApplyAll();
+	elseif message == "debug" then
 		if ticker then
 			ticker:Cancel();
 			ticker, tally = nil, nil;
@@ -204,5 +216,6 @@ SlashCmdList.PARTYDPADLAYOUT = function(message)
 			ApplyAll();
 		end
 	end
-	Print(("%s, side gap %d. /partydpad on | off | gap <0-%d> | debug"):format(Setting("enabled") and "On" or "Off", Setting("gap"), MAX_GAP));
+	local gapText = DB().gap and ("side gap " .. DB().gap) or "side gap: each kind's own";
+	Print(("%s, %s. /partydpad on | off | gap <0-%d> | gap reset | debug"):format(Setting("enabled") and "On" or "Off", gapText, MAX_GAP));
 end;
