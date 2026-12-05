@@ -2,21 +2,42 @@
 local lib = debug.getinfo(1, "S").source:gsub("^@", ""):gsub("[^/\\]*$", "") .. "lib/"
 local H = dofile(lib .. "harness.lua")
 local W = dofile(lib .. "widgets.lua")
+local S = dofile(lib .. "secure.lua")
 local check = H.check
 
 -- ---- a small game world -------------------------------------------------------------------------------------
-local world = { combat = false, printed = {}, timers = {} }
+local world = { combat = false, printed = {}, timers = {}, tickers = {}, names = {}, SECRET = {} }
+-- Attribute changes run the frame's OnAttributeChanged (as secure code, whoever set the attribute).
 W.install({ inCombat = function() return world.combat end,
-	isAddonCaller = function(level) return H.isAddonSource(H.callerSource(level + 1)) end })
+	isAddonCaller = function(level) return H.isAddonSource(H.callerSource(level + 1)) end,
+	onSetAttribute = function(frame, k, v)
+		frame.attrs[k] = v
+		if frame.scripts.OnAttributeChanged then frame.scripts.OnAttributeChanged(frame, k, v) end
+	end })
 function InCombatLockdown() return world.combat end
 function print(s) world.printed[#world.printed + 1] = s end
 function strtrim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
 function tinsert(t, v) table.insert(t, v) end
 SlashCmdList = {}
 UIParent = W.CreateFrame("Frame", "UIParent")
-C_Timer = { After = function(_, fn) world.timers[#world.timers + 1] = fn end }
+C_Timer = {
+	After = function(_, fn) world.timers[#world.timers + 1] = fn end,
+	NewTicker = function(_, fn)
+		local t = { fn = fn, Cancel = function(self) self.cancelled = true end }
+		world.tickers[#world.tickers + 1] = t
+		return t
+	end,
+}
 -- PixelUtil.GetNearestPixelSize with one UI unit per pixel: Blizzard's Round (floor of x + 0.5).
 PixelUtil = { GetNearestPixelSize = function(v, scale) return math.floor(v * scale + 0.5) / scale end }
+function UnitName(unit) return world.names[unit] end
+-- Values the game hides from addon code.
+function issecretvalue(v) return v == world.SECRET end
+
+-- Blizzard's restricted environment, for the snippet the header runs.
+local R = S.new({ inCombat = function() return world.combat end, GetActionInfo = function() end,
+	enterSecure = function() local was = W.inSecure; W.inSecure = true; return was end,
+	leaveSecure = function(was) W.inSecure = was end })
 
 -- The next frame: the timers due.
 local function nextFrame()
@@ -27,12 +48,15 @@ end
 
 -- ---- FUF's party header, as SecureGroupHeaderTemplate runs it -----------------------------------------------
 -- configureChildren (SecureGroupHeaders.lua), one column: the first button at the header's point, each next
--- one under the one before, the unit set after the SetPoint; buttons past the roster hidden and cleared. It's
--- Blizzard's secure code, allowed in combat.
+-- one under the one before; then its unit, then its "refreshUnitChange" snippet - which Blizzard refuses
+-- (an error, ending the pass) when addon code started the pass; buttons past the roster hidden and cleared.
+-- Passes from events and attribute changes are secure; from Show(), as secure as whoever called it.
 local W_, H_ = 198, 53
 local roster = {}
 local header, buttons
-local function configure(self)
+local passes, moves = 0, 0
+local function configure(self, secure)
+	passes = passes + 1
 	local was = W.inSecure
 	W.inSecure = true
 	local point = self.attrs.point or "TOP"
@@ -41,6 +65,14 @@ local function configure(self)
 		local button = self.attrs["child" .. i]
 		if previous then button:SetPoint(point, previous, "BOTTOM", 0, self.attrs.yOffset) else button:SetPoint(point, self, point, 0, 0) end
 		button.attrs.unit = unit
+		local body = button.attrs.refreshUnitChange
+		if type(body) == "string" then
+			if not secure then
+				W.inSecure = was
+				error("Cannot call restricted closure from insecure code")
+			end
+			R.run(button, button, "self", body)
+		end
 		button:Show()
 		previous = button
 	end
@@ -55,39 +87,62 @@ local function makeHeader()
 	header = W.CreateFrame("Frame", "ForeverUnitFramesParty", UIParent, "SecureGroupHeaderTemplate")
 	header.protected = true
 	header.shown = false
-	header.attrs = { point = "TOP", yOffset = -27, columnSpacing = 27 }
+	header.attrs = { point = "TOP", yOffset = -27, columnSpacing = 27, showPlayer = false }
 	header:SetPoint("TOPLEFT", UIParent, "CENTER", -680, 80)
 	header:RegisterEvent("GROUP_ROSTER_UPDATE")
 	header:RegisterEvent("UNIT_NAME_UPDATE")
-	header.scripts.OnShow = configure
-	header.scripts.OnEvent = function(self) if self:IsVisible() then configure(self) end end
-	header.scripts.OnAttributeChanged = function(self) if self:IsVisible() then configure(self) end end
+	header.scripts.OnShow = function(self) configure(self, W.inSecure) end
+	header.scripts.OnEvent = function(self) if self:IsVisible() then configure(self, true) end end
+	header.scripts.OnAttributeChanged = function(self, name)
+		if name == "_ignore" or self.attrs._ignore then return end
+		if self:IsVisible() then configure(self, true) end
+	end
 	buttons = {}
 	for i = 1, 5 do
 		local button = W.CreateFrame("Button", "ForeverUnitFramesPartyUnitButton" .. i, header, "SecureUnitButtonTemplate")
 		button.protected = true
 		button.shown = false
 		button:SetSize(W_, H_)
+		local setPoint = button.SetPoint
+		button.SetPoint = function(...) moves = moves + 1; return setPoint(...) end
 		header.attrs["child" .. i] = button
 		buttons[i] = button
 	end
 end
--- The game's GROUP_ROSTER_UPDATE, to every frame registered (the header, if it still is).
+-- The game's GROUP_ROSTER_UPDATE, to every frame registered (the addon's first, then the header).
 local function rosterUpdate(...)
 	roster = { ... }
 	W.fireEvent("GROUP_ROSTER_UPDATE")
 end
 -- Where a button's one anchor is: its point, frame, relative point, x, y.
-local function at(button) return table.concat({ tostring(button.point[1]), button.point[2] == header and "header" or tostring(button.point[2] and (button.point[2].name or "frame")), tostring(button.point[3]), tostring(button.point[4]), tostring(button.point[5]) }, " ") end
+local function at(button)
+	if not (button and button.point) then return "(nowhere)" end
+	return table.concat({ tostring(button.point[1]), button.point[2] == header and "header" or tostring(button.point[2] and (button.point[2].name or "frame")), tostring(button.point[3]), tostring(button.point[4]), tostring(button.point[5]) }, " ")
+end
 local function unitButton(unit) for _, b in ipairs(buttons) do if b.attrs.unit == unit then return b end end end
+local function snippetsOn()
+	for _, b in ipairs(buttons) do if b.attrs.refreshUnitChange == nil then return false end end
+	return true
+end
+local function snippetsOff()
+	for _, b in ipairs(buttons) do if b.attrs.refreshUnitChange ~= nil then return false end end
+	return true
+end
+local LINE2 = "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 0 -27" -- FUF's line: the second button under the first
 
 -- ---- load ---------------------------------------------------------------------------------------------------
-H.loadAddon({})
+local ns = {}
+H.loadAddon(ns)
 check(SlashCmdList.PARTYDPADLAYOUT ~= nil and SLASH_PARTYDPADLAYOUT1 == "/partydpad", "/partydpad")
 -- The game loads the saved table after the addon's files, then fires ADDON_LOADED.
 PartyDpadLayoutDB = nil
 W.fireEvent("ADDON_LOADED", "PartyDpadLayout")
 check(type(PartyDpadLayoutDB) == "table", "the saved table, once the game has loaded it")
+
+-- ---- the snippet, as Blizzard would take it --------------------------------------------------------------------
+check(S.compileError(ns.SNIPPET, "self") == nil, "Blizzard compiles the snippet (no 'function', no braces)")
+local problems = S.staticProblems(ns.SNIPPET, "self")
+check(#problems == 0, "the snippet uses only what the restricted environment has (" .. table.concat(problems, "; ") .. ")")
 
 -- Logged in fighting: FUF makes the header after combat, in its own handler - which runs after the addon's
 -- (FUF's frame here is made later, so it hears the event later).
@@ -99,12 +154,15 @@ fuf.scripts.OnEvent = function()
 	if header then return end
 	makeHeader()
 	roster = { "party1", "party2", "party3", "party4" }
+	world.names = { party1 = "Vapa", party2 = "Myths", party3 = "Original", party4 = "Kora" }
 	header:Show()
 end
 W.fireEvent("PLAYER_REGEN_ENABLED")
-check(at(unitButton("party2")) == "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 0 -27", "(the mock header lines the block up)")
+check(at(unitButton("party2")) == LINE2, "(the mock header lines the block up)")
 nextFrame() -- Attach
-nextFrame() -- the layout it schedules
+check(header.events.UNIT_NAME_UPDATE == nil, "the header no longer hears UNIT_NAME_UPDATE")
+check(header.events.GROUP_ROSTER_UPDATE == true, "...but still GROUP_ROSTER_UPDATE (roster changes, in combat too)")
+check(snippetsOff(), "no snippets out of combat")
 
 -- ---- the side gap ---------------------------------------------------------------------------------------------
 -- By default 60 more between the frames side by side, for their auras: 27 + 60 = 87, right at 285, up and
@@ -115,7 +173,6 @@ SlashCmdList.PARTYDPADLAYOUT("gap 1000")
 check(PartyDpadLayoutDB.gap == 400 and world.printed[#world.printed]:find("side gap 400", 1, true), "/partydpad gap: at most 400, and it says so")
 SlashCmdList.PARTYDPADLAYOUT("gap -5")
 check(PartyDpadLayoutDB.gap == 0, "...at least 0")
-nextFrame()
 
 -- ---- the diamond: no player in the block ----------------------------------------------------------------------
 -- 198 x 53 frames, 27 between lines and between members: left 0-198, right 225-423, up and down centred on
@@ -127,63 +184,106 @@ check(at(unitButton("party4")) == "TOP header TOPLEFT 99 -80", "party4 left: " .
 local single = true
 for _, b in ipairs(buttons) do if b.shown and #b.points ~= 1 then single = false end end
 check(single, "one anchor per button, so the header's own SetPoint of that point replaces it")
+check(buttons[3].attrs["dpad-x-party2"] == 324 and buttons[3].attrs["dpad-y-party2"] == -80 and buttons[3].attrs["dpad-point"] == "TOP"
+	and buttons[3].attrs["dpad-corner"] == "TOPLEFT", "every button carries the places, for the combat snippet")
+check(buttons[5].attrs["dpad-x-party4"] == 99 and buttons[5].attrs["dpad-x-player"] == nil, "...the spare ones too; no place for the player when it isn't shown")
 
--- The header lines the block up on every roster or name update; the cross is back before the screen is drawn
--- (no frame to wait for: that would show FUF's line for a frame - a flicker).
+-- ---- out of combat: as few passes and moves as can be ------------------------------------------------------------
+local p, m = passes, moves
+W.fireEvent("UNIT_NAME_UPDATE", "nameplate7")
+nextFrame()
+check(passes == p and moves == m, "a nameplate's name: no pass, nothing moved")
+rosterUpdate("party1", "party2", "party3", "party4")
+check(passes == p + 1 and at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "a roster update: the header's pass, the cross back in the same frame")
+m = moves
+nextFrame()
+check(moves == m, "...and nothing moved again next frame (buttons already in place are left alone)")
+-- A party member's name resolving makes a pass, as UNIT_NAME_UPDATE did (FUF redraws that member); the same
+-- name again doesn't.
+world.names.party2 = "Unknown"
+rosterUpdate("party1", "party2", "party3", "party4")
+p = passes
+world.names.party2 = "Myths"
 W.fireEvent("UNIT_NAME_UPDATE", "party2")
-check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "a name update: the cross back in the same frame")
+check(passes == p + 1 and at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "party2's name resolving: a pass")
+W.fireEvent("UNIT_NAME_UPDATE", "party2")
+check(passes == p + 1, "the same name again: none")
+world.names.party2 = world.SECRET
+W.fireEvent("UNIT_NAME_UPDATE", "party2")
+W.fireEvent("UNIT_NAME_UPDATE", "party2")
+check(passes == p + 2, "a name the game hides: unknown, one pass, no error")
+world.names.party2 = "Myths"
 
 -- A smaller group: each member still in its direction.
 rosterUpdate("party1", "party2")
 check(at(unitButton("party1")) == "TOP header TOPLEFT 212 0" and at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "two members: up and right")
 check(not buttons[3].shown and buttons[3].point == nil, "the header's spare buttons stay hidden and unplaced")
-
 -- Sorted by role (FUF's partySortRole): placed by unit, not by button.
 rosterUpdate("party3", "party1", "party4", "party2")
 check(buttons[1].attrs.unit == "party3" and at(buttons[1]) == "TOP header TOPLEFT 212 -160", "the first button, holding party3, goes down")
 check(at(buttons[2]) == "TOP header TOPLEFT 212 0", "the second, holding party1, goes up")
 
 -- ---- with the player in the block: a plus, the player in the middle ------------------------------------------
-rosterUpdate("player", "party1", "party2", "party3", "party4")
+roster = { "player", "party1", "party2", "party3", "party4" }
+header:SetAttribute("showPlayer", true) -- FUF's restyle
 check(at(unitButton("player")) == "TOP header TOPLEFT 324 -80", "player in the middle: " .. at(unitButton("player")))
 check(at(unitButton("party1")) == "TOP header TOPLEFT 324 0", "party1 over it")
 check(at(unitButton("party4")) == "TOP header TOPLEFT 99 -80" and at(unitButton("party2")) == "TOP header TOPLEFT 549 -80", "party4 left of it, party2 right")
 check(at(unitButton("party3")) == "TOP header TOPLEFT 324 -160", "party3 under it")
+check(buttons[1].attrs["dpad-x-player"] == 324, "the player's place published")
+roster = { "party1", "party2", "party3", "party4" }
+header:SetAttribute("showPlayer", false)
+check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80" and buttons[1].attrs["dpad-x-player"] == nil, "player out again: the diamond")
 
--- ---- combat: the header kept from lining the block up --------------------------------------------------------
-rosterUpdate("party1", "party2", "party3", "party4")
+-- ---- combat: the header's own passes keep the cross --------------------------------------------------------------
 W.fireEvent("PLAYER_REGEN_DISABLED") -- just before the lockdown
+check(snippetsOn(), "the snippet on every button for combat")
 world.combat = true
 W.blockedMessages = 0
-check(not header.events.GROUP_ROSTER_UPDATE and not header.events.UNIT_NAME_UPDATE, "in combat the header doesn't hear roster or name updates")
-W.fireEvent("UNIT_NAME_UPDATE", "party2")
-W.fireEvent("GROUP_ROSTER_UPDATE") -- a roster detail, same members
-nextFrame()
-check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "...so the cross holds through them")
+rosterUpdate("party1", "party2", "party3", "party4") -- a roster detail
+check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80" and at(unitButton("party4")) == "TOP header TOPLEFT 99 -80", "in combat a pass keeps the cross (the snippet)")
+world.names.party4 = nil
 rosterUpdate("party1", "party2", "party3") -- someone left mid-fight
-check(at(unitButton("party4")) == "TOP header TOPLEFT 99 -80", "a roster change in combat waits (the leaver's frame stays)")
-world.combat = false
-W.fireEvent("PLAYER_REGEN_ENABLED")
-check(header.events.GROUP_ROSTER_UPDATE and header.events.UNIT_NAME_UPDATE, "after combat the header hears them again")
-check(unitButton("party4") == nil and at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "...catches up with the roster, and the cross is back at once")
--- Another fight: the header lines up anyway (shown by its visibility driver, secure). That stands until
--- combat ends.
-W.fireEvent("PLAYER_REGEN_DISABLED")
-world.combat = true
+check(unitButton("party4") == nil and not buttons[4].shown, "someone leaves in combat: their frame goes")
+check(at(unitButton("party3")) == "TOP header TOPLEFT 212 -160" and at(unitButton("party1")) == "TOP header TOPLEFT 212 0", "...the others in place")
+world.names.party4 = "Kora"
+rosterUpdate("party1", "party2", "party3", "party4") -- someone joins mid-fight
+check(at(unitButton("party4")) == "TOP header TOPLEFT 99 -80", "someone joins in combat: their frame on the left")
+-- The visibility driver showing the block in combat (secure).
 W.inSecure = true
 header:Hide()
 header:Show()
 W.inSecure = false
+check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "shown again in combat: the cross")
+-- A name resolving in combat: no pass now (addon code can't start one), one after.
+p = passes
+world.names.party3 = "Orig"
+W.fireEvent("UNIT_NAME_UPDATE", "party3")
+check(passes == p, "a name change in combat waits")
 nextFrame()
-check(at(unitButton("party2")) == "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 0 -27", "the header's own line in combat stands")
-check(W.blockedMessages == 0, "nothing tried on a protected frame in combat")
+check(W.blockedMessages == 0, "nothing refused in combat")
 world.combat = false
 W.fireEvent("PLAYER_REGEN_ENABLED")
-check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "...the cross back as combat ends")
+check(snippetsOff(), "combat over: the snippets off")
+check(passes == p + 1 and at(unitButton("party3")) == "TOP header TOPLEFT 212 -160", "...and the name change's pass")
+nextFrame()
+
+-- Out of combat FUF may show the header from its own code (an insecure pass): with the snippets off that
+-- can't fail.
+local ok, err = pcall(function() header:Hide(); header:Show() end)
+check(ok, "FUF showing the block out of combat: no error (" .. tostring(err) .. ")")
+check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "...and the cross back at once")
 
 -- ---- a raid in the block: left alone ----------------------------------------------------------------------------
 rosterUpdate("raid1", "raid2", "raid3")
-check(at(unitButton("raid2")) == "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 0 -27", "raid units: FUF's layout")
+check(at(unitButton("raid2")) == LINE2, "raid units: FUF's layout")
+W.fireEvent("PLAYER_REGEN_DISABLED")
+world.combat = true
+rosterUpdate("raid1", "raid2", "raid3")
+check(at(unitButton("raid2")) == LINE2, "...in combat too (the snippet has no place for them)")
+world.combat = false
+W.fireEvent("PLAYER_REGEN_ENABLED")
+nextFrame()
 
 -- ---- other growth corners ----------------------------------------------------------------------------------------
 -- Growing up (FUF's "reverse"): the header hangs from its bottom-left; the cross sits on it.
@@ -192,7 +292,6 @@ header:SetPoint("BOTTOMLEFT", UIParent, "CENTER", -680, -200)
 header.attrs.point = "BOTTOM"
 header.attrs.yOffset = 27
 rosterUpdate("party1", "party2", "party3", "party4")
-nextFrame()
 check(at(unitButton("party3")) == "BOTTOM header BOTTOMLEFT 212 0", "growing up: party3 on the bottom edge: " .. at(unitButton("party3")))
 check(at(unitButton("party1")) == "BOTTOM header BOTTOMLEFT 212 160", "party1 two rows above")
 -- A row (FUF's horizontal orientation): xOffset between members, columnSpacing between rows.
@@ -201,10 +300,16 @@ header:SetPoint("TOPLEFT", UIParent, "CENTER", -680, 80)
 header.attrs.point = "LEFT"
 header.attrs.xOffset, header.attrs.yOffset, header.attrs.columnSpacing = 12, 0, 40
 rosterUpdate("party1", "party2", "party3", "party4")
-nextFrame()
 -- gapX 12: right at 210, centre (198 + 12) / 2 = 105; gapY 40: rows 93 apart; LEFT is half a frame down.
 check(at(unitButton("party2")) == "LEFT header TOPLEFT 210 -119.5", "a row's spacing across, its line gap down: " .. at(unitButton("party2")))
 check(at(unitButton("party1")) == "LEFT header TOPLEFT 105 -26.5", "party1: " .. at(unitButton("party1")))
+-- ...and the snippet uses the same places.
+W.fireEvent("PLAYER_REGEN_DISABLED")
+world.combat = true
+rosterUpdate("party1", "party2", "party3", "party4")
+check(at(unitButton("party2")) == "LEFT header TOPLEFT 210 -119.5", "the snippet's place for a row: " .. at(unitButton("party2")))
+world.combat = false
+W.fireEvent("PLAYER_REGEN_ENABLED")
 header.attrs.point, header.attrs.xOffset, header.attrs.yOffset, header.attrs.columnSpacing = "TOP", 0, -27, 27
 rosterUpdate("party1", "party2", "party3", "party4")
 nextFrame()
@@ -229,32 +334,45 @@ for _, fake in ipairs(fakes) do fake:Hide() end
 header:Show()
 nextFrame()
 
--- ---- the slash command --------------------------------------------------------------------------------------
+-- ---- /partydpad debug -----------------------------------------------------------------------------------------------
+SlashCmdList.PARTYDPADLAYOUT("debug")
+local ticker = world.tickers[#world.tickers]
+check(ticker ~= nil and world.printed[#world.printed]:find("debug on", 1, true), "/partydpad debug: on, every 10 s")
+W.fireEvent("UNIT_NAME_UPDATE", "nameplate3")
 rosterUpdate("party1", "party2", "party3", "party4")
+ticker.fn()
+local line = world.printed[#world.printed]
+check(line:find("header OnEvent GROUP_ROSTER_UPDATE 1", 1, true) and line:find("frames moved 4", 1, true) and not line:find("UNIT_NAME_UPDATE", 1, true),
+	"it counts the header's passes by cause and the frames moved: " .. line)
+ticker.fn()
+check(world.printed[#world.printed]:find("nothing", 1, true), "...per 10 s: " .. world.printed[#world.printed])
+SlashCmdList.PARTYDPADLAYOUT("debug")
+check(ticker.cancelled and world.printed[#world.printed]:find("debug off", 1, true), "/partydpad debug again: off")
+
+-- ---- the slash command --------------------------------------------------------------------------------------
 SlashCmdList.PARTYDPADLAYOUT("off")
 check(PartyDpadLayoutDB.enabled == false and world.printed[#world.printed]:find("Off", 1, true), "/partydpad off: off, and it says so")
-nextFrame()
-check(at(unitButton("party2")) == "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 0 -27", "off: FUF's line back at once")
+check(at(unitButton("party2")) == LINE2, "off: FUF's line back at once")
+check(header.events.UNIT_NAME_UPDATE == true, "off: the header hears UNIT_NAME_UPDATE again")
 rosterUpdate("party1", "party2", "party3")
 nextFrame()
-check(at(unitButton("party2")) == "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 0 -27", "off: left alone")
+check(at(unitButton("party2")) == LINE2, "off: left alone")
 W.fireEvent("PLAYER_REGEN_DISABLED")
-check(header.events.GROUP_ROSTER_UPDATE and header.events.UNIT_NAME_UPDATE, "off: the header keeps its events in combat")
+check(snippetsOff(), "off: no snippets for combat")
 W.fireEvent("PLAYER_REGEN_ENABLED")
 SlashCmdList.PARTYDPADLAYOUT("on")
 check(PartyDpadLayoutDB.enabled == true and world.printed[#world.printed]:find("On", 1, true), "/partydpad on: back on")
-nextFrame()
-check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "on: the diamond again")
--- Off in combat: FUF's line once combat ends, and the header's events back.
+check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80" and header.events.UNIT_NAME_UPDATE == nil, "on: the cross again, the header deaf to names again")
+-- Off in combat: the snippets stay to the end of the fight (they can't be taken off in it), then FUF's line.
 W.fireEvent("PLAYER_REGEN_DISABLED")
 world.combat = true
+W.blockedMessages = 0
 SlashCmdList.PARTYDPADLAYOUT("off")
-check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "off in combat: nothing moved yet")
+rosterUpdate("party1", "party2", "party3")
+check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80" and W.blockedMessages == 0, "off in combat: the cross to the end of the fight, nothing refused")
 world.combat = false
 W.fireEvent("PLAYER_REGEN_ENABLED")
-nextFrame()
-check(at(unitButton("party2")) == "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 0 -27", "...and FUF's line after it")
-check(header.events.GROUP_ROSTER_UPDATE and header.events.UNIT_NAME_UPDATE, "...with its events")
+check(snippetsOff() and header.events.UNIT_NAME_UPDATE == true and at(unitButton("party2")) == LINE2, "...then FUF's line, its events back, no snippets")
 SlashCmdList.PARTYDPADLAYOUT("on")
 nextFrame()
 

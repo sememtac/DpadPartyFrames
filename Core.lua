@@ -3,13 +3,23 @@
 -- (FriendlyTargetingActionBar.lua, GamepadUsePartyTargeting): party1 up, party2 right, party3 down, party4
 -- left, the player on the bottom face button. Swapping the D-pad and face buttons keeps the directions.
 --
--- FUF's party block is a SecureGroupHeaderTemplate that lines its buttons up (configureChildren) whenever it
--- is shown, given an attribute, or hears GROUP_ROSTER_UPDATE / UNIT_NAME_UPDATE. Straight after each of those
--- (a hook on the header's scripts, same frame, so the line is never drawn) this moves the shown buttons to
--- their unit's place - out of combat only, the buttons are protected. For combat the header stops hearing
--- those two events (from PLAYER_REGEN_DISABLED, before the lockdown, to PLAYER_REGEN_ENABLED), so it keeps
--- the cross; a roster change in combat shows after it. Each button is anchored by the header's own "point",
--- so if the header lines the block up anyway, its SetPoint replaces this one instead of fighting it.
+-- FUF's party block is a SecureGroupHeaderTemplate. It lays its buttons out in FUF's line (configureChildren)
+-- whenever it is shown, given an attribute, or hears GROUP_ROSTER_UPDATE / UNIT_NAME_UPDATE.
+--
+-- Out of combat: a hook on the header's scripts moves the buttons to their unit's place right after each
+-- pass, before the screen is drawn. UNIT_NAME_UPDATE fires all the time (every nameplate), and its passes
+-- made the text shake; the header needs it only to sort by name (FUF sorts by index), so it doesn't hear it
+-- while this is on. A party member's name changing still makes a pass (FUF redraws that member in one).
+--
+-- In combat addon code may not move the buttons, so each carries a snippet the header runs itself as it hands
+-- the button its unit (configureChildren's "refreshUnitChange", secure code): the button goes to its unit's
+-- place in that same pass - someone joining or leaving mid-fight included. Blizzard refuses to run a snippet
+-- in a pass that addon code started (FUF shows the header that way out of combat), and the refusal stops the
+-- pass, so the snippets are on only for combat: from PLAYER_REGEN_DISABLED, just before the lockdown, to
+-- PLAYER_REGEN_ENABLED.
+--
+-- Each button is anchored by the header's own "point", so the header's SetPoint replaces this addon's
+-- anchor instead of adding a second one.
 
 local ADDON_NAME, ns = ...;
 
@@ -23,8 +33,22 @@ local CELLS = {
 	party4 = { 1, 2 }, player = { 2, 2 }, party2 = { 3, 2 },
 	party3 = { 2, 3 },
 };
-local TEST_UNITS = { "party1", "party2", "party3", "party4" };
+local PARTY_UNITS = { "party1", "party2", "party3", "party4" };
 local TEST_UNITS_WITH_PLAYER = { "player", "party1", "party2", "party3", "party4" }; -- the header lists the player first
+
+-- Run by the header for each button it hands a unit, in combat (see above). Blizzard refuses a snippet with
+-- the word "function" or a brace in it, comments included. The attributes are this addon's, set out of combat.
+local SNIPPET = [[
+local unit = self:GetAttribute("unit")
+local x = unit and self:GetAttribute("dpad-x-" .. unit)
+local y = unit and self:GetAttribute("dpad-y-" .. unit)
+local point, corner = self:GetAttribute("dpad-point"), self:GetAttribute("dpad-corner")
+if x and y and point and corner then
+	self:ClearAllPoints()
+	self:SetPoint(point, "$parent", corner, x, y)
+end
+]];
+ns.SNIPPET = SNIPPET;
 
 -- The settings, each with its default (the saved table holds only what the player changed).
 local DEFAULTS = {
@@ -54,6 +78,15 @@ end
 
 ns.DB, ns.Setting, ns.Print = DB, Setting, Print;
 
+-- /partydpad debug: what made the header lay out, and how many frames this addon moved, every 10 s.
+local tally;
+
+local function Count(what)
+	if tally then
+		tally[what] = (tally[what] or 0) + 1;
+	end
+end
+
 -- ---- the cross ----------------------------------------------------------------------------------------------
 
 -- Where a point lies in a w x h rectangle, from its top-left (y up, as SetPoint offsets).
@@ -82,26 +115,41 @@ local function Snap(value, scale)
 	return PixelUtil.GetNearestPixelSize(value, scale);
 end
 
--- Moves each button to its unit's cell (units[i] is buttons[i]'s). The cross hangs from relativeTo's corner
--- the way FUF's block grows from it: from the top-left corner it grows right and down.
-local function Arrange(buttons, units, relativeTo, corner, point, gapX, gapY)
-	local w, h = buttons[1]:GetWidth(), buttons[1]:GetHeight();
-	local withCentre = false;
-	for _, unit in ipairs(units) do
-		if unit == "player" then
-			withCentre = true;
-		end
-	end
+-- Each unit's offset for SetPoint(point, relativeTo, corner, x, y), w x h buttons. The cross hangs from
+-- relativeTo's corner the way FUF's block grows from it: from the top-left corner it grows right and down.
+local function Offsets(w, h, corner, point, gapX, gapY, withCentre, scale)
 	local crossW = withCentre and (3 * w + 2 * gapX) or (2 * w + gapX);
 	local crossH = 3 * h + 2 * gapY;
 	local cornerX, cornerY = PointIn(corner, crossW, crossH);
 	local pointX, pointY = PointIn(point, w, h);
-	local scale = relativeTo:GetEffectiveScale();
+	local offsets = {};
+	for unit, cell in pairs(CELLS) do
+		if withCentre or unit ~= "player" then
+			local x, y = CellOffset(cell[1], cell[2], w, h, gapX, gapY, withCentre);
+			offsets[unit] = { Snap(x - cornerX, scale) + pointX, Snap(-y - cornerY, scale) + pointY };
+		end
+	end
+	return offsets;
+end
+
+-- Whether a button has that one anchor already: then it's left alone.
+local function Placed(button, point, relativeTo, corner, x, y)
+	if button:GetNumPoints() ~= 1 then
+		return false;
+	end
+	local p, r, c, px, py = button:GetPoint(1);
+	return p == point and r == relativeTo and c == corner and math.abs((px or 0) - x) < 0.01 and math.abs((py or 0) - y) < 0.01;
+end
+
+-- Moves each button to its unit's place (units[i] is buttons[i]'s), out of combat.
+local function Arrange(buttons, units, relativeTo, corner, point, offsets)
 	for i, button in ipairs(buttons) do
-		local cell = CELLS[units[i]];
-		local x, y = CellOffset(cell[1], cell[2], w, h, gapX, gapY, withCentre);
-		button:ClearAllPoints();
-		button:SetPoint(point, relativeTo, corner, Snap(x - cornerX, scale) + pointX, Snap(-y - cornerY, scale) + pointY);
+		local offset = offsets[units[i]];
+		if offset and not Placed(button, point, relativeTo, corner, offset[1], offset[2]) then
+			button:ClearAllPoints();
+			button:SetPoint(point, relativeTo, corner, offset[1], offset[2]);
+			Count("frames moved");
+		end
 	end
 end
 
@@ -118,12 +166,21 @@ local function Gaps(header, point)
 	return gapX + Setting("gap"), gapY;
 end
 
+-- Every button the header has made, shown or not.
+local function HeaderChildren(header)
+	local children = {};
+	local child = header:GetAttribute("child1");
+	while child do
+		children[#children + 1] = child;
+		child = header:GetAttribute("child" .. (#children + 1));
+	end
+	return children;
+end
+
 -- The header's shown buttons and their units; nothing when one isn't a party unit (a raid).
-local function HeaderButtons(header)
+local function HeaderButtons(children)
 	local buttons, units = {}, {};
-	local i = 1;
-	local button = header:GetAttribute("child1");
-	while button do
+	for _, button in ipairs(children) do
 		if button:IsShown() then
 			local unit = button:GetAttribute("unit");
 			if not (unit and CELLS[unit]) then
@@ -131,8 +188,6 @@ local function HeaderButtons(header)
 			end
 			buttons[#buttons + 1], units[#units + 1] = button, unit;
 		end
-		i = i + 1;
-		button = header:GetAttribute("child" .. i);
 	end
 	return buttons, units;
 end
@@ -149,20 +204,36 @@ local function TestButtons()
 	if #buttons == 0 then
 		return nil;
 	end
-	return buttons, #buttons > #TEST_UNITS and TEST_UNITS_WITH_PLAYER or TEST_UNITS;
+	return buttons, #buttons > #PARTY_UNITS and TEST_UNITS_WITH_PLAYER or PARTY_UNITS;
+end
+
+-- What the combat snippet reads, on each button: only what changed is set.
+local function SetIfChanged(frame, name, value)
+	if frame:GetAttribute(name) ~= value then
+		frame:SetAttribute(name, value);
+	end
+end
+
+local function PublishOffsets(children, point, corner, offsets)
+	for _, button in ipairs(children) do
+		SetIfChanged(button, "dpad-point", point);
+		SetIfChanged(button, "dpad-corner", corner);
+		for unit in pairs(CELLS) do
+			local offset = offsets[unit];
+			SetIfChanged(button, "dpad-x-" .. unit, offset and offset[1]);
+			SetIfChanged(button, "dpad-y-" .. unit, offset and offset[2]);
+		end
+	end
 end
 
 -- ---- following FUF's header ---------------------------------------------------------------------------------
 
--- What the header lines its buttons up on, besides being shown or given an attribute (SecureGroupHeader_OnLoad).
--- Both fire often - any roster detail, a name coming into range - so the header doesn't hear them in combat:
--- there nothing may move the buttons back until combat ends.
-local HEADER_EVENTS = { "GROUP_ROSTER_UPDATE", "UNIT_NAME_UPDATE" };
-
 local scheduled, dirty, attached = false, false, false;
-local restoreAfterCombat = false;
--- In combat: the header's events taken away, and whether the roster changed meanwhile.
-local deaf, missedRoster = false, false;
+-- Whether the header is kept from UNIT_NAME_UPDATE (it is while on); a setting change waiting for combat to
+-- end; a party member's name that changed in combat.
+local deaf, pendingApply, namePending = false, false, false;
+local names = {};
+local pokes = 0;
 
 local function Layout()
 	if not Setting("enabled") then
@@ -180,14 +251,24 @@ local function Layout()
 	local point = header:GetAttribute("point") or "TOP";
 	local gapX, gapY = Gaps(header, point);
 	local corner = header:GetPoint(1);
-	local buttons, units = HeaderButtons(header);
-	if corner and buttons and #buttons > 0 then
-		Arrange(buttons, units, header, corner, point, gapX, gapY);
+	local children = HeaderChildren(header);
+	if corner and #children > 0 then
+		local w, h = children[1]:GetWidth(), children[1]:GetHeight();
+		local offsets = Offsets(w, h, corner, point, gapX, gapY, header:GetAttribute("showPlayer") and true or false,
+			header:GetEffectiveScale());
+		PublishOffsets(children, point, corner, offsets);
+		local buttons, units = HeaderButtons(children);
+		if buttons then
+			Arrange(buttons, units, header, corner, point, offsets);
+		end
 	end
 	-- FUF places the pretend members from its block's top-left.
 	local fakes, fakeUnits = TestButtons();
 	if fakes then
-		Arrange(fakes, fakeUnits, fakes[1]:GetParent(), "TOPLEFT", "TOPLEFT", gapX, gapY);
+		local w, h = fakes[1]:GetWidth(), fakes[1]:GetHeight();
+		local block = fakes[1]:GetParent();
+		local offsets = Offsets(w, h, "TOPLEFT", "TOPLEFT", gapX, gapY, #fakes > #PARTY_UNITS, block:GetEffectiveScale());
+		Arrange(fakes, fakeUnits, block, "TOPLEFT", "TOPLEFT", offsets);
 	end
 end
 
@@ -211,6 +292,56 @@ local function Follow()
 	Schedule();
 end
 
+-- A pass of the header's (its OnAttributeChanged; none while it's hidden - it lays out when shown anyway).
+local function Poke()
+	local header = _G[HEADER];
+	if not header or InCombatLockdown() then
+		return;
+	end
+	pokes = pokes + 1;
+	Count("passes asked for");
+	header:SetAttribute("dpad-refresh", pokes);
+end
+
+-- The combat snippet on every button the header has made, or off. Out of combat only (protected frames).
+local function SetSnippets(on)
+	local header = attached and _G[HEADER];
+	if not header or InCombatLockdown() then
+		return;
+	end
+	for _, button in ipairs(HeaderChildren(header)) do
+		SetIfChanged(button, "refreshUnitChange", on and SNIPPET or nil);
+	end
+end
+
+-- The header kept from UNIT_NAME_UPDATE while on, given it back when off: out of combat only (a protected
+-- frame), else when combat ends.
+local function Apply()
+	local header = attached and _G[HEADER];
+	if not header then
+		return;
+	end
+	if InCombatLockdown() then
+		pendingApply = true;
+		return;
+	end
+	pendingApply = false;
+	local on = Setting("enabled");
+	if on ~= deaf then
+		if on then
+			header:UnregisterEvent("UNIT_NAME_UPDATE");
+		else
+			header:RegisterEvent("UNIT_NAME_UPDATE");
+		end
+		deaf = on;
+	end
+	if on then
+		Follow();
+	else
+		Poke(); -- FUF's line back
+	end
+end
+
 -- FUF makes the header at PLAYER_LOGIN, or after combat if logged in fighting.
 local function Attach()
 	if attached then
@@ -222,45 +353,41 @@ local function Attach()
 	end
 	attached = true;
 	for _, script in ipairs({ "OnShow", "OnHide", "OnEvent", "OnAttributeChanged" }) do
-		header:HookScript(script, Follow);
+		header:HookScript(script, function(_, arg)
+			Count("header " .. script .. (script == "OnEvent" and (" " .. tostring(arg)) or "")
+				.. (InCombatLockdown() and " in combat" or ""));
+			Follow();
+		end);
 	end
-	Follow();
+	Apply();
 end
 
--- Hide + Show: the header lays its buttons out again (as FUF restyles it), and Follow arranges them, unless off.
-local function Relayout()
-	local header = _G[HEADER];
-	if header and header:IsShown() and not InCombatLockdown() then
-		header:Hide();
-		header:Show();
+-- A party member's name: when it changes (it resolves after joining) the header makes a pass, as it did on
+-- UNIT_NAME_UPDATE - FUF redraws a member whose name changed in one. Values this client hides from addons
+-- ("secret") count as unknown.
+local issecret = issecretvalue or function() return false; end;
+
+local function UnitNameNow(unit)
+	local ok, name = pcall(UnitName, unit);
+	if not ok or issecret(name) then
+		return nil;
 	end
+	return name;
 end
 
--- Just before combat locks the buttons in place.
-local function Deafen()
-	local header = _G[HEADER];
-	if not (attached and header and Setting("enabled")) then
+local function NameChanged(unit)
+	local name = UnitNameNow(unit);
+	if name == names[unit] then
 		return;
 	end
-	for _, event in ipairs(HEADER_EVENTS) do
-		header:UnregisterEvent(event);
-	end
-	deaf = true;
-end
-
--- After combat: the header hears them again and catches up with a roster change it missed.
-local function Undeafen()
-	if not deaf then
+	names[unit] = name;
+	if not (deaf and Setting("enabled")) then
 		return;
 	end
-	deaf = false;
-	local header = _G[HEADER];
-	for _, event in ipairs(HEADER_EVENTS) do
-		header:RegisterEvent(event);
-	end
-	if missedRoster then
-		missedRoster = false;
-		Relayout();
+	if InCombatLockdown() then
+		namePending = true;
+	else
+		Poke();
 	end
 end
 
@@ -271,54 +398,88 @@ events:RegisterEvent("PLAYER_ENTERING_WORLD");
 events:RegisterEvent("PLAYER_REGEN_DISABLED");
 events:RegisterEvent("PLAYER_REGEN_ENABLED");
 events:RegisterEvent("GROUP_ROSTER_UPDATE");
-events:SetScript("OnEvent", function(_, event, name)
+events:RegisterEvent("UNIT_NAME_UPDATE");
+events:SetScript("OnEvent", function(_, event, arg)
 	if event == "ADDON_LOADED" then
-		if name == ADDON_NAME then
+		if arg == ADDON_NAME then
 			events:UnregisterEvent("ADDON_LOADED");
 			DB(); -- the saved table is the loaded one now
 		end
-	elseif event == "PLAYER_REGEN_DISABLED" then
-		Deafen();
+	elseif event == "UNIT_NAME_UPDATE" then
+		if CELLS[arg] and arg ~= "player" then
+			NameChanged(arg);
+		end
 	elseif event == "GROUP_ROSTER_UPDATE" then
-		if deaf then
-			missedRoster = true;
+		-- The header lays out on this itself; the members may have moved between party1..4.
+		for _, unit in ipairs(PARTY_UNITS) do
+			names[unit] = UnitNameNow(unit);
+		end
+	elseif event == "PLAYER_REGEN_DISABLED" then
+		-- Just before the lockdown: the places up to date, and the snippets on.
+		if attached and Setting("enabled") then
+			Layout();
+			SetSnippets(true);
 		end
 	else
 		C_Timer.After(0, Attach); -- after FUF's own handler (it may make the header now)
 		if event == "PLAYER_REGEN_ENABLED" then
-			Undeafen();
+			SetSnippets(false);
+			if pendingApply then
+				Apply();
+			end
 			if dirty then
 				Follow();
 			end
-			if restoreAfterCombat then
-				restoreAfterCombat = false;
-				if not Setting("enabled") then
-					Relayout();
-				end
+			if namePending then
+				namePending = false;
+				Poke();
 			end
 		end
 	end
 end);
 
+-- ---- /partydpad -----------------------------------------------------------------------------------------------
+
+local ticker;
+
+local function Report()
+	local keys = {};
+	for key in pairs(tally) do
+		keys[#keys + 1] = key;
+	end
+	table.sort(keys);
+	local parts = {};
+	for _, key in ipairs(keys) do
+		parts[#parts + 1] = key .. " " .. tally[key];
+	end
+	Print("last 10 s: " .. (#parts > 0 and table.concat(parts, ", ") or "nothing"));
+	tally = {};
+end
+
 SLASH_PARTYDPADLAYOUT1 = "/partydpad";
 SlashCmdList.PARTYDPADLAYOUT = function(message)
 	message = strtrim(message or ""):lower();
 	local gap = tonumber(message:match("^gap%s+(%-?%d+)$"));
-	if gap then
+	if message == "debug" then
+		if ticker then
+			ticker:Cancel();
+			ticker, tally = nil, nil;
+			Print("debug off.");
+		else
+			tally = {};
+			ticker = C_Timer.NewTicker(10, Report);
+			Print("debug on: every 10 s, what made FUF's party block lay out and how many frames this moved. /partydpad debug again to stop.");
+		end
+		return;
+	elseif gap then
 		DB().gap = math.max(0, math.min(MAX_GAP, gap));
-		Schedule();
+		Follow();
 	elseif message == "on" or message == "off" then
 		local on = message == "on";
 		if on ~= Setting("enabled") then
 			DB().enabled = on;
-			if on then
-				Schedule();
-			elseif InCombatLockdown() then
-				restoreAfterCombat = true;
-			else
-				Relayout();
-			end
+			Apply();
 		end
 	end
-	Print(("%s, side gap %d. /partydpad on | off | gap <0-%d>"):format(Setting("enabled") and "On" or "Off", Setting("gap"), MAX_GAP));
+	Print(("%s, side gap %d. /partydpad on | off | gap <0-%d> | debug"):format(Setting("enabled") and "On" or "Off", Setting("gap"), MAX_GAP));
 end;

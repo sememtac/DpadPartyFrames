@@ -19,36 +19,49 @@ targeting shoulder turns the D-pad into party1 up, party2 right, party3 down, pa
 
 `/partydpad` - says whether it's on; `/partydpad on` / `/partydpad off`. `/partydpad gap <0-400>` (default
 60): extra room between the frames side by side, for the buffs FUF draws on a frame's left and the debuffs on
-its right. Move the block with FUF's movers as
-before (`/fuf unlock`); the cross hangs from the block's corner the way FUF grows it (top-left by default).
+its right. `/partydpad debug`: every 10 s, what made FUF's party block lay itself out and how many frames this
+addon moved (in steady play: nothing). Move the block with FUF's movers as before (`/fuf unlock`); the cross
+hangs from the block's corner the way FUF grows it (top-left by default).
 
 ## How it works
 
 FUF's party block is a `SecureGroupHeaderTemplate` header (`ForeverUnitFramesParty`). Blizzard's
-`configureChildren` (SecureGroupHeaders.lua) lines its buttons up whenever it is shown, given an attribute, or
-hears `GROUP_ROSTER_UPDATE` / `UNIT_NAME_UPDATE` - which fire often (any roster detail, any name coming into
-range, nameplates included). The addon post-hooks the header's OnShow / OnHide / OnEvent / OnAttributeChanged
-(`HookScript`) and, straight after the header's pass - the same frame, so FUF's line is never drawn (waiting a
-frame made the block flicker) - moves each shown button to its unit's place: `party1`..`party4` by
-Blizzard's mapping (FriendlyTargetingActionBar.lua), `player` in the middle. Placement goes by the button's
-`unit` attribute, so FUF's sort by role doesn't matter. Spacing comes from the header's own attributes
+`configureChildren` (SecureGroupHeaders.lua) lays its buttons out in FUF's line whenever it is shown, given an
+attribute, or hears `GROUP_ROSTER_UPDATE` / `UNIT_NAME_UPDATE`. Each button goes to its unit's place:
+`party1`..`party4` by Blizzard's mapping (FriendlyTargetingActionBar.lua), `player` in the middle; by the
+button's `unit` attribute, so FUF's sort by role doesn't matter. Spacing comes from the header's own attributes
 (`yOffset` / `xOffset` between members, `columnSpacing` between lines), so castbars, party targets and pets
 FUF fits between frames still fit.
 
-- Out of combat only: the buttons are protected. So for combat the header stops hearing those two events
-  (unregistered at `PLAYER_REGEN_DISABLED`, before the lockdown; registered again at `PLAYER_REGEN_ENABLED`),
-  else it would line the block up and nothing could move it back until combat ends. A roster change in combat
-  (someone joins or leaves) shows when combat ends: the header is laid out again then (Hide + Show, as FUF
-  does). Until then a leaver's frame stays, and a newcomer has none.
-- Each button gets one anchor, on the header's own `point` attribute: if the header lines the block up anyway
-  in combat (shown by its visibility driver), its SetPoint replaces this one cleanly, and the cross comes back
-  after combat.
+- **Out of combat**, the addon post-hooks the header's OnShow / OnHide / OnEvent / OnAttributeChanged
+  (`HookScript`) and moves the buttons straight after each pass of the header's - the same frame, so FUF's line
+  is never drawn - and only the buttons not already in place.
+- **Fewer passes:** `UNIT_NAME_UPDATE` fires all the time (every nameplate), and its passes made the text
+  shake. The header needs it only to sort by name (FUF sorts by index), so it doesn't hear it while this is on
+  (unregistered out of combat). When a party member's name changes (it resolves after joining) the addon asks
+  for a pass itself, as that event did: FUF redraws a member whose name changed in one.
+- **In combat** addon code may not move the buttons, so each carries a snippet the header runs as secure code
+  as it hands the button its unit (configureChildren's `refreshUnitChange`): the button goes to its unit's place
+  in that same pass - a roster change mid-fight included. The places are the button's attributes
+  (`dpad-point`, `dpad-corner`, `dpad-x-<unit>`, `dpad-y-<unit>`), kept up to date out of combat. Blizzard
+  refuses a snippet in a pass that addon code started (`CallRestrictedClosure`: "Cannot call restricted closure
+  from insecure code"), and the refusal ends the pass - FUF shows the header from its own code when it builds
+  buttons, for one - so the snippets are on only for combat: put on at `PLAYER_REGEN_DISABLED`, before the
+  lockdown, taken off at `PLAYER_REGEN_ENABLED`. Blizzard also refuses a snippet with the word `function` or a
+  brace in it, comments included.
+- Each button gets one anchor, on the header's own `point` attribute, so the header's SetPoint replaces it
+  instead of adding a second one.
 - A raid in the block (any unit that isn't party1-4 / player): FUF's layout is left alone.
 - FUF's test mode (its `ForeverUnitFramesPartyTest1..5` members) is arranged the same way.
-- It writes only FUF's frames' anchors; nothing of Blizzard's gamepad UI.
+- It writes only FUF's frames (anchors, attributes, the header's `UNIT_NAME_UPDATE`); nothing of Blizzard's
+  gamepad UI.
 
 Limits: FUF's mover and options outline still show the block as a column; pets in FUF's "list" layout hang
-under the header's bottom (pets "beside" their member follow it).
+under the header's bottom (pets "beside" their member follow it). A `/reload` in combat skips
+`PLAYER_REGEN_DISABLED`: no snippets for that fight, so a roster change in it lines the block up until the
+fight ends. With FUF's "hide in raid" off, FUF shows the block from its own code; if it does that in the same
+moment combat ends, before the snippets come off, Blizzard refuses the snippet once (a Lua error) - with it on
+(the default) FUF shows the block through a state driver, which Blizzard runs as secure code.
 
 ## Tests
 
@@ -60,9 +73,11 @@ to. The other suites: the addon's behaviour against mocks of the game's widgets.
 - [ ] In a party: the frames form the diamond, and RB/LB (friendly modifier) + each D-pad direction targets
       the member placed in that direction.
 - [ ] Left and right frames' auras clear each other (else `/partydpad gap 100`...).
-- [ ] No flicker out of combat (in town, with nameplates about; someone joining or leaving).
-- [ ] The diamond holds through a fight, with no "Interface action failed".
-- [ ] Someone leaves / joins in combat: their frame goes / comes when combat ends, in the right place.
+- [ ] No flicker and no shaking text out of combat (in town, with nameplates about); `/partydpad debug` shows
+      no header passes and no frames moved while nothing changes.
+- [ ] The diamond holds through a fight, with no "Interface action failed" and no Lua error.
+- [ ] Someone leaves / joins in combat: their frame goes / comes at once, in the right place.
+- [ ] Combat ends: no Lua error ("Cannot call restricted closure from insecure code").
 - [ ] FUF test mode (`/fuf` > Test mode) shows the pretend members as a diamond.
 - [ ] `/fuf unlock`: dragging the block moves the whole cross.
 - [ ] `/partydpad off` puts FUF's column back at once; `on` brings the diamond back; both stick across

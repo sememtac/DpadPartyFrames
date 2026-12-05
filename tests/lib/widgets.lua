@@ -15,9 +15,21 @@ local function classOf(kind)
 end
 
 local Region = {}
-function Region:SetPoint(...) self.point = { ... }; self.points = self.points or {}; self.points[#self.points + 1] = self.point end
+-- A point set again replaces that point's anchor, as in the game; .point is the last one set.
+function Region:SetPoint(...)
+	self.point = { ... }
+	self.points = self.points or {}
+	for i, p in ipairs(self.points) do
+		if p[1] == self.point[1] then self.points[i] = self.point; return end
+	end
+	self.points[#self.points + 1] = self.point
+end
 function Region:ClearAllPoints() self.point = nil; self.points = {} end
-function Region:GetPoint() if self.point then return unpack(self.point) end end
+function Region:GetNumPoints() return self.points and #self.points or 0 end
+function Region:GetPoint(i)
+	local p = self.points and self.points[i or 1]
+	if p then return unpack(p) end
+end
 function Region:SetAllPoints(target) self.point = { "ALL", target } end
 function Region:SetSize(w, h) self.width, self.height = w, h end
 function Region:SetWidth(w) self.width = w end
@@ -103,8 +115,15 @@ function Frame:HookScript(k, fn)
 	local old = self.scripts[k]
 	self.scripts[k] = function(...) if old then old(...) end; fn(...) end
 end
-function Frame:RegisterEvent(e) self.events[e] = true end
-function Frame:UnregisterEvent(e) self.events[e] = nil end
+-- On a protected frame in combat, treated as refused to addon code (the worst case; unverified in the game).
+function Frame:RegisterEvent(e)
+	if self.protected and world.inCombat() and not W.inSecure then W.blockedMessages = (W.blockedMessages or 0) + 1; return end
+	self.events[e] = true
+end
+function Frame:UnregisterEvent(e)
+	if self.protected and world.inCombat() and not W.inSecure then W.blockedMessages = (W.blockedMessages or 0) + 1; return end
+	self.events[e] = nil
+end
 function Frame:SetAttribute(k, v)
 	if self.protected and world.inCombat() and not W.inSecure then
 		W.blockedMessages = (W.blockedMessages or 0) + 1 -- (an addon's SetAttribute on a protected frame in combat)
