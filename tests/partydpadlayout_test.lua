@@ -103,6 +103,17 @@ check(at(unitButton("party2")) == "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 
 nextFrame() -- Attach
 nextFrame() -- the layout it schedules
 
+-- ---- the side gap ---------------------------------------------------------------------------------------------
+-- By default 60 more between the frames side by side, for their auras: 27 + 60 = 87, right at 285, up and
+-- down centred at 142.5 (snapped to 143).
+check(at(unitButton("party4")) == "TOP header TOPLEFT 99 -80" and at(unitButton("party2")) == "TOP header TOPLEFT 384 -80", "default side gap: " .. at(unitButton("party2")))
+check(at(unitButton("party1")) == "TOP header TOPLEFT 242 0" and at(unitButton("party3")) == "TOP header TOPLEFT 242 -160", "up and down centred over it")
+SlashCmdList.PARTYDPADLAYOUT("gap 1000")
+check(PartyDpadLayoutDB.gap == 400 and world.printed[#world.printed]:find("side gap 400", 1, true), "/partydpad gap: at most 400, and it says so")
+SlashCmdList.PARTYDPADLAYOUT("gap -5")
+check(PartyDpadLayoutDB.gap == 0, "...at least 0")
+nextFrame()
+
 -- ---- the diamond: no player in the block ----------------------------------------------------------------------
 -- 198 x 53 frames, 27 between lines and between members: left 0-198, right 225-423, up and down centred on
 -- the gap (112.5, snapped to 113), rows 80 apart. Anchored by the header's point (TOP) to its corner.

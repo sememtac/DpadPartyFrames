@@ -27,7 +27,11 @@ local TEST_UNITS_WITH_PLAYER = { "player", "party1", "party2", "party3", "party4
 -- The settings, each with its default (the saved table holds only what the player changed).
 local DEFAULTS = {
 	enabled = true,
+	-- Extra room between the frames side by side (left, right, the player between): FUF draws a member's
+	-- buffs on its left and debuffs on its right, which in its column have the screen beside them.
+	gap = 60,
 };
+local MAX_GAP = 400;
 
 local function DB()
 	PartyDpadLayoutDB = PartyDpadLayoutDB or {};
@@ -100,15 +104,16 @@ local function Arrange(buttons, units, relativeTo, corner, point, gapX, gapY)
 end
 
 -- The room FUF leaves between two members along its line, and between two lines (castbars, party targets
--- and pets beside them are in these).
+-- and pets beside them are in these); side by side, the extra gap for the auras too.
 local function Gaps(header, point)
 	local alongRow = point == "LEFT" or point == "RIGHT";
 	local along = math.abs(header:GetAttribute(alongRow and "xOffset" or "yOffset") or 0);
 	local across = header:GetAttribute("columnSpacing") or 0;
+	local gapX, gapY = across, along;
 	if alongRow then
-		return along, across;
+		gapX, gapY = along, across;
 	end
-	return across, along;
+	return gapX + Setting("gap"), gapY;
 end
 
 -- The header's shown buttons and their units; nothing when one isn't a party unit (a raid).
@@ -242,7 +247,11 @@ end);
 SLASH_PARTYDPADLAYOUT1 = "/partydpad";
 SlashCmdList.PARTYDPADLAYOUT = function(message)
 	message = strtrim(message or ""):lower();
-	if message == "on" or message == "off" then
+	local gap = tonumber(message:match("^gap%s+(%-?%d+)$"));
+	if gap then
+		DB().gap = math.max(0, math.min(MAX_GAP, gap));
+		Schedule();
+	elseif message == "on" or message == "off" then
 		local on = message == "on";
 		if on ~= Setting("enabled") then
 			DB().enabled = on;
@@ -255,5 +264,5 @@ SlashCmdList.PARTYDPADLAYOUT = function(message)
 			end
 		end
 	end
-	Print(("%s. /partydpad on | off"):format(Setting("enabled") and "On" or "Off"));
+	Print(("%s, side gap %d. /partydpad on | off | gap <0-%d>"):format(Setting("enabled") and "On" or "Off", Setting("gap"), MAX_GAP));
 end;

@@ -17,7 +17,9 @@ targeting shoulder turns the D-pad into party1 up, party2 right, party3 down, pa
 
 ## Using it
 
-`/partydpad` - says whether it's on; `/partydpad on` / `/partydpad off`. Move the block with FUF's movers as
+`/partydpad` - says whether it's on; `/partydpad on` / `/partydpad off`. `/partydpad gap <0-400>` (default
+60): extra room between the frames side by side, for the buffs FUF draws on a frame's left and the debuffs on
+its right. Move the block with FUF's movers as
 before (`/fuf unlock`); the cross hangs from the block's corner the way FUF grows it (top-left by default).
 
 ## How it works
@@ -51,8 +53,10 @@ to. The other suites: the addon's behaviour against mocks of the game's widgets.
 - [ ] It loads with no Lua error (`/console scriptErrors 1` first).
 - [ ] In a party: the frames form the diamond, and RB/LB (friendly modifier) + each D-pad direction targets
       the member placed in that direction.
+- [ ] Left and right frames' auras clear each other (else `/partydpad gap 100`...).
 - [ ] Someone joins / leaves out of combat: the diamond holds. In combat: no "Interface action failed"; the
-      block may line up until combat ends, then the diamond returns.
+      block may line up until combat ends (a roster change, or a member's name resolving -
+      UNIT_NAME_UPDATE), then the diamond returns.
 - [ ] FUF test mode (`/fuf` > Test mode) shows the pretend members as a diamond.
 - [ ] `/fuf unlock`: dragging the block moves the whole cross.
 - [ ] `/partydpad off` puts FUF's column back at once; `on` brings the diamond back; both stick across
