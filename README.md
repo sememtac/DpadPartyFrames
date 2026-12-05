@@ -25,17 +25,23 @@ before (`/fuf unlock`); the cross hangs from the block's corner the way FUF grow
 ## How it works
 
 FUF's party block is a `SecureGroupHeaderTemplate` header (`ForeverUnitFramesParty`). Blizzard's
-`configureChildren` (SecureGroupHeaders.lua) lines its buttons up whenever it is shown, the roster changes or
-an attribute is set. The addon post-hooks the header's OnShow / OnHide / OnEvent / OnAttributeChanged
-(`HookScript`), and on the next frame moves each shown button to its unit's place: `party1`..`party4` by
+`configureChildren` (SecureGroupHeaders.lua) lines its buttons up whenever it is shown, given an attribute, or
+hears `GROUP_ROSTER_UPDATE` / `UNIT_NAME_UPDATE` - which fire often (any roster detail, any name coming into
+range, nameplates included). The addon post-hooks the header's OnShow / OnHide / OnEvent / OnAttributeChanged
+(`HookScript`) and, straight after the header's pass - the same frame, so FUF's line is never drawn (waiting a
+frame made the block flicker) - moves each shown button to its unit's place: `party1`..`party4` by
 Blizzard's mapping (FriendlyTargetingActionBar.lua), `player` in the middle. Placement goes by the button's
 `unit` attribute, so FUF's sort by role doesn't matter. Spacing comes from the header's own attributes
 (`yOffset` / `xOffset` between members, `columnSpacing` between lines), so castbars, party targets and pets
 FUF fits between frames still fit.
 
-- Out of combat only: the buttons are protected. In combat it waits for `PLAYER_REGEN_ENABLED`.
-- Each button gets one anchor, on the header's own `point` attribute: if the header lines the block up again
-  in combat (someone joins or leaves), its SetPoint replaces this one cleanly, and the cross comes back
+- Out of combat only: the buttons are protected. So for combat the header stops hearing those two events
+  (unregistered at `PLAYER_REGEN_DISABLED`, before the lockdown; registered again at `PLAYER_REGEN_ENABLED`),
+  else it would line the block up and nothing could move it back until combat ends. A roster change in combat
+  (someone joins or leaves) shows when combat ends: the header is laid out again then (Hide + Show, as FUF
+  does). Until then a leaver's frame stays, and a newcomer has none.
+- Each button gets one anchor, on the header's own `point` attribute: if the header lines the block up anyway
+  in combat (shown by its visibility driver), its SetPoint replaces this one cleanly, and the cross comes back
   after combat.
 - A raid in the block (any unit that isn't party1-4 / player): FUF's layout is left alone.
 - FUF's test mode (its `ForeverUnitFramesPartyTest1..5` members) is arranged the same way.
@@ -54,9 +60,9 @@ to. The other suites: the addon's behaviour against mocks of the game's widgets.
 - [ ] In a party: the frames form the diamond, and RB/LB (friendly modifier) + each D-pad direction targets
       the member placed in that direction.
 - [ ] Left and right frames' auras clear each other (else `/partydpad gap 100`...).
-- [ ] Someone joins / leaves out of combat: the diamond holds. In combat: no "Interface action failed"; the
-      block may line up until combat ends (a roster change, or a member's name resolving -
-      UNIT_NAME_UPDATE), then the diamond returns.
+- [ ] No flicker out of combat (in town, with nameplates about; someone joining or leaving).
+- [ ] The diamond holds through a fight, with no "Interface action failed".
+- [ ] Someone leaves / joins in combat: their frame goes / comes when combat ends, in the right place.
 - [ ] FUF test mode (`/fuf` > Test mode) shows the pretend members as a diamond.
 - [ ] `/fuf unlock`: dragging the block moves the whole cross.
 - [ ] `/partydpad off` puts FUF's column back at once; `on` brings the diamond back; both stick across

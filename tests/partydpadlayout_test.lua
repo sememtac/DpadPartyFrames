@@ -57,6 +57,8 @@ local function makeHeader()
 	header.shown = false
 	header.attrs = { point = "TOP", yOffset = -27, columnSpacing = 27 }
 	header:SetPoint("TOPLEFT", UIParent, "CENTER", -680, 80)
+	header:RegisterEvent("GROUP_ROSTER_UPDATE")
+	header:RegisterEvent("UNIT_NAME_UPDATE")
 	header.scripts.OnShow = configure
 	header.scripts.OnEvent = function(self) if self:IsVisible() then configure(self) end end
 	header.scripts.OnAttributeChanged = function(self) if self:IsVisible() then configure(self) end end
@@ -70,9 +72,10 @@ local function makeHeader()
 		buttons[i] = button
 	end
 end
+-- The game's GROUP_ROSTER_UPDATE, to every frame registered (the header, if it still is).
 local function rosterUpdate(...)
 	roster = { ... }
-	header.scripts.OnEvent(header, "GROUP_ROSTER_UPDATE")
+	W.fireEvent("GROUP_ROSTER_UPDATE")
 end
 -- Where a button's one anchor is: its point, frame, relative point, x, y.
 local function at(button) return table.concat({ tostring(button.point[1]), button.point[2] == header and "header" or tostring(button.point[2] and (button.point[2].name or "frame")), tostring(button.point[3]), tostring(button.point[4]), tostring(button.point[5]) }, " ") end
@@ -125,42 +128,61 @@ local single = true
 for _, b in ipairs(buttons) do if b.shown and #b.points ~= 1 then single = false end end
 check(single, "one anchor per button, so the header's own SetPoint of that point replaces it")
 
+-- The header lines the block up on every roster or name update; the cross is back before the screen is drawn
+-- (no frame to wait for: that would show FUF's line for a frame - a flicker).
+W.fireEvent("UNIT_NAME_UPDATE", "party2")
+check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "a name update: the cross back in the same frame")
+
 -- A smaller group: each member still in its direction.
 rosterUpdate("party1", "party2")
-nextFrame()
 check(at(unitButton("party1")) == "TOP header TOPLEFT 212 0" and at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "two members: up and right")
 check(not buttons[3].shown and buttons[3].point == nil, "the header's spare buttons stay hidden and unplaced")
 
 -- Sorted by role (FUF's partySortRole): placed by unit, not by button.
 rosterUpdate("party3", "party1", "party4", "party2")
-nextFrame()
 check(buttons[1].attrs.unit == "party3" and at(buttons[1]) == "TOP header TOPLEFT 212 -160", "the first button, holding party3, goes down")
 check(at(buttons[2]) == "TOP header TOPLEFT 212 0", "the second, holding party1, goes up")
 
 -- ---- with the player in the block: a plus, the player in the middle ------------------------------------------
 rosterUpdate("player", "party1", "party2", "party3", "party4")
-nextFrame()
 check(at(unitButton("player")) == "TOP header TOPLEFT 324 -80", "player in the middle: " .. at(unitButton("player")))
 check(at(unitButton("party1")) == "TOP header TOPLEFT 324 0", "party1 over it")
 check(at(unitButton("party4")) == "TOP header TOPLEFT 99 -80" and at(unitButton("party2")) == "TOP header TOPLEFT 549 -80", "party4 left of it, party2 right")
 check(at(unitButton("party3")) == "TOP header TOPLEFT 324 -160", "party3 under it")
 
--- ---- combat: hands off, catch up afterwards --------------------------------------------------------------------
+-- ---- combat: the header kept from lining the block up --------------------------------------------------------
+rosterUpdate("party1", "party2", "party3", "party4")
+W.fireEvent("PLAYER_REGEN_DISABLED") -- just before the lockdown
 world.combat = true
 W.blockedMessages = 0
-rosterUpdate("party1", "party2", "party3", "party4") -- someone left mid-fight: the header lines them up
+check(not header.events.GROUP_ROSTER_UPDATE and not header.events.UNIT_NAME_UPDATE, "in combat the header doesn't hear roster or name updates")
+W.fireEvent("UNIT_NAME_UPDATE", "party2")
+W.fireEvent("GROUP_ROSTER_UPDATE") -- a roster detail, same members
 nextFrame()
-check(at(unitButton("party2")) == "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 0 -27", "in combat the header's line stands")
+check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "...so the cross holds through them")
+rosterUpdate("party1", "party2", "party3") -- someone left mid-fight
+check(at(unitButton("party4")) == "TOP header TOPLEFT 99 -80", "a roster change in combat waits (the leaver's frame stays)")
+world.combat = false
+W.fireEvent("PLAYER_REGEN_ENABLED")
+check(header.events.GROUP_ROSTER_UPDATE and header.events.UNIT_NAME_UPDATE, "after combat the header hears them again")
+check(unitButton("party4") == nil and at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "...catches up with the roster, and the cross is back at once")
+-- Another fight: the header lines up anyway (shown by its visibility driver, secure). That stands until
+-- combat ends.
+W.fireEvent("PLAYER_REGEN_DISABLED")
+world.combat = true
+W.inSecure = true
+header:Hide()
+header:Show()
+W.inSecure = false
+nextFrame()
+check(at(unitButton("party2")) == "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 0 -27", "the header's own line in combat stands")
 check(W.blockedMessages == 0, "nothing tried on a protected frame in combat")
 world.combat = false
 W.fireEvent("PLAYER_REGEN_ENABLED")
-nextFrame()
-nextFrame()
-check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "after combat: the diamond again")
+check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "...the cross back as combat ends")
 
 -- ---- a raid in the block: left alone ----------------------------------------------------------------------------
 rosterUpdate("raid1", "raid2", "raid3")
-nextFrame()
 check(at(unitButton("raid2")) == "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 0 -27", "raid units: FUF's layout")
 
 -- ---- other growth corners ----------------------------------------------------------------------------------------
@@ -208,6 +230,7 @@ header:Show()
 nextFrame()
 
 -- ---- the slash command --------------------------------------------------------------------------------------
+rosterUpdate("party1", "party2", "party3", "party4")
 SlashCmdList.PARTYDPADLAYOUT("off")
 check(PartyDpadLayoutDB.enabled == false and world.printed[#world.printed]:find("Off", 1, true), "/partydpad off: off, and it says so")
 nextFrame()
@@ -215,11 +238,15 @@ check(at(unitButton("party2")) == "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 
 rosterUpdate("party1", "party2", "party3")
 nextFrame()
 check(at(unitButton("party2")) == "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 0 -27", "off: left alone")
+W.fireEvent("PLAYER_REGEN_DISABLED")
+check(header.events.GROUP_ROSTER_UPDATE and header.events.UNIT_NAME_UPDATE, "off: the header keeps its events in combat")
+W.fireEvent("PLAYER_REGEN_ENABLED")
 SlashCmdList.PARTYDPADLAYOUT("on")
 check(PartyDpadLayoutDB.enabled == true and world.printed[#world.printed]:find("On", 1, true), "/partydpad on: back on")
 nextFrame()
 check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "on: the diamond again")
--- Off in combat: FUF's line once combat ends.
+-- Off in combat: FUF's line once combat ends, and the header's events back.
+W.fireEvent("PLAYER_REGEN_DISABLED")
 world.combat = true
 SlashCmdList.PARTYDPADLAYOUT("off")
 check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "off in combat: nothing moved yet")
@@ -227,6 +254,7 @@ world.combat = false
 W.fireEvent("PLAYER_REGEN_ENABLED")
 nextFrame()
 check(at(unitButton("party2")) == "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 0 -27", "...and FUF's line after it")
+check(header.events.GROUP_ROSTER_UPDATE and header.events.UNIT_NAME_UPDATE, "...with its events")
 SlashCmdList.PARTYDPADLAYOUT("on")
 nextFrame()
 

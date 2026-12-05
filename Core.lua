@@ -4,10 +4,12 @@
 -- left, the player on the bottom face button. Swapping the D-pad and face buttons keeps the directions.
 --
 -- FUF's party block is a SecureGroupHeaderTemplate that lines its buttons up (configureChildren) whenever it
--- is shown, the roster changes or an attribute is set. After each of those, this moves the shown buttons to
--- their unit's place - out of combat only, the buttons are protected; in combat it waits for
--- PLAYER_REGEN_ENABLED. Each button is anchored by the header's own "point", so when the header lines the
--- block up again in combat (someone joins), its SetPoint replaces this one instead of fighting it.
+-- is shown, given an attribute, or hears GROUP_ROSTER_UPDATE / UNIT_NAME_UPDATE. Straight after each of those
+-- (a hook on the header's scripts, same frame, so the line is never drawn) this moves the shown buttons to
+-- their unit's place - out of combat only, the buttons are protected. For combat the header stops hearing
+-- those two events (from PLAYER_REGEN_DISABLED, before the lockdown, to PLAYER_REGEN_ENABLED), so it keeps
+-- the cross; a roster change in combat shows after it. Each button is anchored by the header's own "point",
+-- so if the header lines the block up anyway, its SetPoint replaces this one instead of fighting it.
 
 local ADDON_NAME, ns = ...;
 
@@ -152,11 +154,17 @@ end
 
 -- ---- following FUF's header ---------------------------------------------------------------------------------
 
+-- What the header lines its buttons up on, besides being shown or given an attribute (SecureGroupHeader_OnLoad).
+-- Both fire often - any roster detail, a name coming into range - so the header doesn't hear them in combat:
+-- there nothing may move the buttons back until combat ends.
+local HEADER_EVENTS = { "GROUP_ROSTER_UPDATE", "UNIT_NAME_UPDATE" };
+
 local scheduled, dirty, attached = false, false, false;
 local restoreAfterCombat = false;
+-- In combat: the header's events taken away, and whether the roster changed meanwhile.
+local deaf, missedRoster = false, false;
 
 local function Layout()
-	scheduled = false;
 	if not Setting("enabled") then
 		return;
 	end
@@ -183,13 +191,24 @@ local function Layout()
 	end
 end
 
--- Next frame, once the header has finished its own pass (and FUF its restyle).
+local function ScheduledLayout()
+	scheduled = false;
+	Layout();
+end
+
+-- Once more next frame: FUF places its test-mode members only after hiding the header.
 local function Schedule()
 	if scheduled then
 		return;
 	end
 	scheduled = true;
-	C_Timer.After(0, Layout);
+	C_Timer.After(0, ScheduledLayout);
+end
+
+-- Straight after each pass of the header's, before the screen is drawn, so its line never shows.
+local function Follow()
+	Layout();
+	Schedule();
 end
 
 -- FUF makes the header at PLAYER_LOGIN, or after combat if logged in fighting.
@@ -203,13 +222,13 @@ local function Attach()
 	end
 	attached = true;
 	for _, script in ipairs({ "OnShow", "OnHide", "OnEvent", "OnAttributeChanged" }) do
-		header:HookScript(script, Schedule);
+		header:HookScript(script, Follow);
 	end
-	Schedule();
+	Follow();
 end
 
--- FUF's line again: Hide + Show makes the header lay its buttons out (as FUF restyles it).
-local function Restore()
+-- Hide + Show: the header lays its buttons out again (as FUF restyles it), and Follow arranges them, unless off.
+local function Relayout()
 	local header = _G[HEADER];
 	if header and header:IsShown() and not InCombatLockdown() then
 		header:Hide();
@@ -217,27 +236,64 @@ local function Restore()
 	end
 end
 
+-- Just before combat locks the buttons in place.
+local function Deafen()
+	local header = _G[HEADER];
+	if not (attached and header and Setting("enabled")) then
+		return;
+	end
+	for _, event in ipairs(HEADER_EVENTS) do
+		header:UnregisterEvent(event);
+	end
+	deaf = true;
+end
+
+-- After combat: the header hears them again and catches up with a roster change it missed.
+local function Undeafen()
+	if not deaf then
+		return;
+	end
+	deaf = false;
+	local header = _G[HEADER];
+	for _, event in ipairs(HEADER_EVENTS) do
+		header:RegisterEvent(event);
+	end
+	if missedRoster then
+		missedRoster = false;
+		Relayout();
+	end
+end
+
 local events = CreateFrame("Frame");
 events:RegisterEvent("ADDON_LOADED");
 events:RegisterEvent("PLAYER_LOGIN");
 events:RegisterEvent("PLAYER_ENTERING_WORLD");
+events:RegisterEvent("PLAYER_REGEN_DISABLED");
 events:RegisterEvent("PLAYER_REGEN_ENABLED");
+events:RegisterEvent("GROUP_ROSTER_UPDATE");
 events:SetScript("OnEvent", function(_, event, name)
 	if event == "ADDON_LOADED" then
 		if name == ADDON_NAME then
 			events:UnregisterEvent("ADDON_LOADED");
 			DB(); -- the saved table is the loaded one now
 		end
+	elseif event == "PLAYER_REGEN_DISABLED" then
+		Deafen();
+	elseif event == "GROUP_ROSTER_UPDATE" then
+		if deaf then
+			missedRoster = true;
+		end
 	else
 		C_Timer.After(0, Attach); -- after FUF's own handler (it may make the header now)
 		if event == "PLAYER_REGEN_ENABLED" then
+			Undeafen();
 			if dirty then
-				Schedule();
+				Follow();
 			end
 			if restoreAfterCombat then
 				restoreAfterCombat = false;
 				if not Setting("enabled") then
-					Restore();
+					Relayout();
 				end
 			end
 		end
@@ -260,7 +316,7 @@ SlashCmdList.PARTYDPADLAYOUT = function(message)
 			elseif InCombatLockdown() then
 				restoreAfterCombat = true;
 			else
-				Restore();
+				Relayout();
 			end
 		end
 	end
