@@ -6,10 +6,19 @@
 -- FUF's party block is a SecureGroupHeaderTemplate. It lays its buttons out in FUF's line (configureChildren)
 -- whenever it is shown, given an attribute, or hears GROUP_ROSTER_UPDATE / UNIT_NAME_UPDATE.
 --
--- Out of combat: a hook on the header's scripts moves the buttons to their unit's place right after each
--- pass, before the screen is drawn. UNIT_NAME_UPDATE fires all the time (every nameplate), and its passes
--- made the text shake; the header needs it only to sort by name (FUF sorts by index), so it doesn't hear it
--- while this is on. A party member's name changing still makes a pass (FUF redraws that member in one).
+-- Every pass moves the buttons into FUF's line and this addon moves them back; even in the same frame that
+-- showed (the text shook), so passes are kept to the ones that matter:
+-- - Blizzard's visibility driver (SecureStateDriver.lua's resolveDriver) sets the header's "statehidden"
+--   every 0.2 s and on every target change or modifier key, changed or not, and each attribute change was a
+--   pass. The header's own switch for that, its "_ignore" attribute, stays on while this is on. FUF sets and
+--   clears it around its restyles (to nil, not to what it was), so it goes back on after each one: FUF ends
+--   a restyle by hiding (and showing) the header, which this follows.
+-- - UNIT_NAME_UPDATE fires all the time (every nameplate); the header needs it only to sort by name (FUF
+--   sorts by index), so it doesn't hear it while this is on. A party member's name changing still makes a
+--   pass (FUF redraws that member in one).
+--
+-- Out of combat each button goes to its unit's place the moment the header hands it its unit (a hook on the
+-- button's OnAttributeChanged), before the header goes on - as the combat snippet does.
 --
 -- In combat addon code may not move the buttons, so each carries a snippet the header runs itself as it hands
 -- the button its unit (configureChildren's "refreshUnitChange", secure code): the button goes to its unit's
@@ -49,6 +58,11 @@ if x and y and point and corner then
 end
 ]];
 ns.SNIPPET = SNIPPET;
+
+-- This addon's value for the header's "_ignore" (SecureGroupHeader_OnAttributeChanged: any value, no pass).
+local QUIET = "partydpad";
+-- What the cross is worked out from, of the header's attributes: Layout follows the header when one changes.
+local GEOMETRY = { point = true, xOffset = true, yOffset = true, columnSpacing = true, showPlayer = true };
 
 -- The settings, each with its default (the saved table holds only what the player changed).
 local DEFAULTS = {
@@ -141,15 +155,19 @@ local function Placed(button, point, relativeTo, corner, x, y)
 	return p == point and r == relativeTo and c == corner and math.abs((px or 0) - x) < 0.01 and math.abs((py or 0) - y) < 0.01;
 end
 
--- Moves each button to its unit's place (units[i] is buttons[i]'s), out of combat.
+-- Moves a button to its place, out of combat; nothing when it's there already.
+local function Place(button, offset, point, relativeTo, corner)
+	if offset and not Placed(button, point, relativeTo, corner, offset[1], offset[2]) then
+		button:ClearAllPoints();
+		button:SetPoint(point, relativeTo, corner, offset[1], offset[2]);
+		Count("frames moved");
+	end
+end
+
+-- Each button to its unit's place (units[i] is buttons[i]'s).
 local function Arrange(buttons, units, relativeTo, corner, point, offsets)
 	for i, button in ipairs(buttons) do
-		local offset = offsets[units[i]];
-		if offset and not Placed(button, point, relativeTo, corner, offset[1], offset[2]) then
-			button:ClearAllPoints();
-			button:SetPoint(point, relativeTo, corner, offset[1], offset[2]);
-			Count("frames moved");
-		end
+		Place(button, offsets[units[i]], point, relativeTo, corner);
 	end
 end
 
@@ -234,6 +252,26 @@ local scheduled, dirty, attached = false, false, false;
 local deaf, pendingApply, namePending = false, false, false;
 local names = {};
 local pokes = 0;
+-- The header's cross as last worked out: header, point, corner, offsets (per unit).
+local placing;
+local hookedButtons = setmetatable({}, { __mode = "k" });
+
+-- The header hands a button its unit (configureChildren: SetPoint in FUF's line, then the unit, then the
+-- snippet). Out of combat the button goes to its place right then. Runs inside the header's pass: nothing
+-- else here.
+local function OnButtonAttribute(button, name, value)
+	if name ~= "unit" then
+		return;
+	end
+	local header = _G[HEADER];
+	if header and button == header:GetAttribute("child1") then
+		Count(InCombatLockdown() and "header pass in combat" or "header pass");
+	end
+	if InCombatLockdown() or not (placing and value and Setting("enabled")) then
+		return;
+	end
+	Place(button, placing.offsets[value], placing.point, placing.header, placing.corner);
+end
 
 local function Layout()
 	if not Setting("enabled") then
@@ -248,14 +286,25 @@ local function Layout()
 	if not header then
 		return;
 	end
+	-- Back on after FUF's restyle; never over FUF's own value while it restyles.
+	if header:GetAttribute("_ignore") == nil then
+		header:SetAttribute("_ignore", QUIET);
+	end
 	local point = header:GetAttribute("point") or "TOP";
 	local gapX, gapY = Gaps(header, point);
 	local corner = header:GetPoint(1);
 	local children = HeaderChildren(header);
+	for _, child in ipairs(children) do
+		if not hookedButtons[child] then
+			hookedButtons[child] = true;
+			child:HookScript("OnAttributeChanged", OnButtonAttribute);
+		end
+	end
 	if corner and #children > 0 then
 		local w, h = children[1]:GetWidth(), children[1]:GetHeight();
 		local offsets = Offsets(w, h, corner, point, gapX, gapY, header:GetAttribute("showPlayer") and true or false,
 			header:GetEffectiveScale());
+		placing = { header = header, point = point, corner = corner, offsets = offsets };
 		PublishOffsets(children, point, corner, offsets);
 		local buttons, units = HeaderButtons(children);
 		if buttons then
@@ -292,7 +341,8 @@ local function Follow()
 	Schedule();
 end
 
--- A pass of the header's (its OnAttributeChanged; none while it's hidden - it lays out when shown anyway).
+-- A pass of the header's (its OnAttributeChanged, with "_ignore" off for it; none while the header is hidden -
+-- it lays out when shown anyway).
 local function Poke()
 	local header = _G[HEADER];
 	if not header or InCombatLockdown() then
@@ -300,7 +350,14 @@ local function Poke()
 	end
 	pokes = pokes + 1;
 	Count("passes asked for");
+	local quiet = header:GetAttribute("_ignore");
+	if quiet then
+		header:SetAttribute("_ignore", nil);
+	end
 	header:SetAttribute("dpad-refresh", pokes);
+	if quiet then
+		header:SetAttribute("_ignore", quiet);
+	end
 end
 
 -- The combat snippet on every button the header has made, or off. Out of combat only (protected frames).
@@ -338,6 +395,9 @@ local function Apply()
 	if on then
 		Follow();
 	else
+		if header:GetAttribute("_ignore") == QUIET then
+			header:SetAttribute("_ignore", nil);
+		end
 		Poke(); -- FUF's line back
 	end
 end
@@ -352,13 +412,19 @@ local function Attach()
 		return;
 	end
 	attached = true;
-	for _, script in ipairs({ "OnShow", "OnHide", "OnEvent", "OnAttributeChanged" }) do
-		header:HookScript(script, function(_, arg)
-			Count("header " .. script .. (script == "OnEvent" and (" " .. tostring(arg)) or "")
+	for _, script in ipairs({ "OnShow", "OnHide", "OnEvent" }) do
+		header:HookScript(script, function(_, event)
+			Count("header " .. script .. (script == "OnEvent" and (" " .. tostring(event)) or "")
 				.. (InCombatLockdown() and " in combat" or ""));
 			Follow();
 		end);
 	end
+	header:HookScript("OnAttributeChanged", function(_, name)
+		Count("header attribute " .. tostring(name) .. (InCombatLockdown() and " in combat" or ""));
+		if GEOMETRY[name] then
+			Follow();
+		end
+	end);
 	Apply();
 end
 

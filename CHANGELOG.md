@@ -1,5 +1,13 @@
 # Party D-pad Layout
 
+## 0.2.1
+
+- The party block no longer lays itself out five times a second: Blizzard's visibility driver (which hides
+  the block in raids) touches it every 0.2 s, and each touch moved the frames out and back - the likely cause
+  of the slight jitter out of combat. Out of combat each frame also goes to its place the moment the block
+  hands it its member, as in combat.
+- `/partydpad debug` also shows what reached the block and how often it laid itself out.
+
 ## 0.2.0
 
 - Works in combat: the D-pad layout holds through the fight, and someone joining or leaving mid-fight goes

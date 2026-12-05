@@ -48,9 +48,11 @@ end
 
 -- ---- FUF's party header, as SecureGroupHeaderTemplate runs it -----------------------------------------------
 -- configureChildren (SecureGroupHeaders.lua), one column: the first button at the header's point, each next
--- one under the one before; then its unit, then its "refreshUnitChange" snippet - which Blizzard refuses
--- (an error, ending the pass) when addon code started the pass; buttons past the roster hidden and cleared.
--- Passes from events and attribute changes are secure; from Show(), as secure as whoever called it.
+-- one under the one before; then its unit (SetAttribute: the button's OnAttributeChanged runs), then its
+-- "refreshUnitChange" snippet - which Blizzard refuses (an error, ending the pass) when addon code started the
+-- pass; buttons past the roster hidden and cleared; then child1's width (GetWidth - recorded here, where the
+-- button is then) and the header's size. Passes from events and attribute changes are secure; from Show(), as
+-- secure as whoever called it. SecureGroupHeader_OnAttributeChanged makes no pass while "_ignore" is set.
 local W_, H_ = 198, 53
 local roster = {}
 local header, buttons
@@ -64,7 +66,7 @@ local function configure(self, secure)
 	for i, unit in ipairs(roster) do
 		local button = self.attrs["child" .. i]
 		if previous then button:SetPoint(point, previous, "BOTTOM", 0, self.attrs.yOffset) else button:SetPoint(point, self, point, 0, 0) end
-		button.attrs.unit = unit
+		button:SetAttribute("unit", unit)
 		local body = button.attrs.refreshUnitChange
 		if type(body) == "string" then
 			if not secure then
@@ -79,8 +81,10 @@ local function configure(self, secure)
 	for i = #roster + 1, #buttons do
 		buttons[i]:Hide()
 		buttons[i]:ClearAllPoints()
-		buttons[i].attrs.unit = nil
+		buttons[i]:SetAttribute("unit", nil)
 	end
+	local first = self.attrs.child1
+	self.child1AtWidth = first.point and { unpack(first.point) }
 	W.inSecure = was
 end
 local function makeHeader()
@@ -129,6 +133,24 @@ local function snippetsOff()
 	return true
 end
 local LINE2 = "TOP ForeverUnitFramesPartyUnitButton1 BOTTOM 0 -27" -- FUF's line: the second button under the first
+-- SecureStateDriverManager's tick for the header's visibility driver ("show"): every 0.2 s, and on target
+-- changes, modifier keys...: Show, then "statehidden" set - changed or not (resolveDriver). Secure.
+local function tick()
+	local was = W.inSecure
+	W.inSecure = true
+	header:Show()
+	header:SetAttribute("statehidden", nil)
+	W.inSecure = was
+end
+-- FUF's restyle (Units.SetAttributes, then ShowHeader): attributes set with "_ignore" on, "_ignore" set back
+-- to nil, the header hidden, then shown by its visibility driver.
+local function fufRestyle(attributes)
+	header:SetAttribute("_ignore", "attributeChanges")
+	for k, v in pairs(attributes) do header:SetAttribute(k, v) end
+	header:SetAttribute("_ignore", nil)
+	header:Hide()
+	tick()
+end
 
 -- ---- load ---------------------------------------------------------------------------------------------------
 local ns = {}
@@ -163,6 +185,10 @@ nextFrame() -- Attach
 check(header.events.UNIT_NAME_UPDATE == nil, "the header no longer hears UNIT_NAME_UPDATE")
 check(header.events.GROUP_ROSTER_UPDATE == true, "...but still GROUP_ROSTER_UPDATE (roster changes, in combat too)")
 check(snippetsOff(), "no snippets out of combat")
+check(header.attrs._ignore == "partydpad", "the header's \"_ignore\" on: no pass on attribute changes")
+local p0, m0 = passes, moves
+for _ = 1, 25 do tick() end -- 5 s of the visibility driver
+check(passes == p0 and moves == m0, "the visibility driver's ticks: no pass, nothing moved")
 
 -- ---- the side gap ---------------------------------------------------------------------------------------------
 -- By default 60 more between the frames side by side, for their auras: 27 + 60 = 87, right at 285, up and
@@ -195,6 +221,8 @@ nextFrame()
 check(passes == p and moves == m, "a nameplate's name: no pass, nothing moved")
 rosterUpdate("party1", "party2", "party3", "party4")
 check(passes == p + 1 and at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "a roster update: the header's pass, the cross back in the same frame")
+check(header.child1AtWidth and header.child1AtWidth[2] == header and header.child1AtWidth[4] == 212,
+	"each button in its place as the header hands it its unit (child1 there before the header asks its width)")
 m = moves
 nextFrame()
 check(moves == m, "...and nothing moved again next frame (buttons already in place are left alone)")
@@ -206,6 +234,7 @@ p = passes
 world.names.party2 = "Myths"
 W.fireEvent("UNIT_NAME_UPDATE", "party2")
 check(passes == p + 1 and at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "party2's name resolving: a pass")
+check(header.attrs._ignore == "partydpad", "...asked for with \"_ignore\" off for it, then on again")
 W.fireEvent("UNIT_NAME_UPDATE", "party2")
 check(passes == p + 1, "the same name again: none")
 world.names.party2 = world.SECRET
@@ -225,14 +254,15 @@ check(at(buttons[2]) == "TOP header TOPLEFT 212 0", "the second, holding party1,
 
 -- ---- with the player in the block: a plus, the player in the middle ------------------------------------------
 roster = { "player", "party1", "party2", "party3", "party4" }
-header:SetAttribute("showPlayer", true) -- FUF's restyle
+fufRestyle({ showPlayer = true })
+check(header.attrs._ignore == "partydpad", "FUF's restyle cleared \"_ignore\"; it's back on after")
 check(at(unitButton("player")) == "TOP header TOPLEFT 324 -80", "player in the middle: " .. at(unitButton("player")))
 check(at(unitButton("party1")) == "TOP header TOPLEFT 324 0", "party1 over it")
 check(at(unitButton("party4")) == "TOP header TOPLEFT 99 -80" and at(unitButton("party2")) == "TOP header TOPLEFT 549 -80", "party4 left of it, party2 right")
 check(at(unitButton("party3")) == "TOP header TOPLEFT 324 -160", "party3 under it")
 check(buttons[1].attrs["dpad-x-player"] == 324, "the player's place published")
 roster = { "party1", "party2", "party3", "party4" }
-header:SetAttribute("showPlayer", false)
+fufRestyle({ showPlayer = false })
 check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80" and buttons[1].attrs["dpad-x-player"] == nil, "player out again: the diamond")
 
 -- ---- combat: the header's own passes keep the cross --------------------------------------------------------------
@@ -242,6 +272,9 @@ world.combat = true
 W.blockedMessages = 0
 rosterUpdate("party1", "party2", "party3", "party4") -- a roster detail
 check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80" and at(unitButton("party4")) == "TOP header TOPLEFT 99 -80", "in combat a pass keeps the cross (the snippet)")
+p = passes
+for _ = 1, 10 do tick() end
+check(passes == p, "the visibility driver's ticks in combat: no pass")
 world.names.party4 = nil
 rosterUpdate("party1", "party2", "party3") -- someone left mid-fight
 check(unitButton("party4") == nil and not buttons[4].shown, "someone leaves in combat: their frame goes")
@@ -339,11 +372,14 @@ SlashCmdList.PARTYDPADLAYOUT("debug")
 local ticker = world.tickers[#world.tickers]
 check(ticker ~= nil and world.printed[#world.printed]:find("debug on", 1, true), "/partydpad debug: on, every 10 s")
 W.fireEvent("UNIT_NAME_UPDATE", "nameplate3")
+for _ = 1, 3 do tick() end
 rosterUpdate("party1", "party2", "party3", "party4")
 ticker.fn()
 local line = world.printed[#world.printed]
-check(line:find("header OnEvent GROUP_ROSTER_UPDATE 1", 1, true) and line:find("frames moved 4", 1, true) and not line:find("UNIT_NAME_UPDATE", 1, true),
-	"it counts the header's passes by cause and the frames moved: " .. line)
+check(line:find("header OnEvent GROUP_ROSTER_UPDATE 1", 1, true) and line:find("header pass 1", 1, true)
+	and line:find("header attribute statehidden 3", 1, true) and line:find("frames moved 4", 1, true)
+	and not line:find("UNIT_NAME_UPDATE", 1, true),
+	"it counts what reached the header, the passes, and the frames moved: " .. line)
 ticker.fn()
 check(world.printed[#world.printed]:find("nothing", 1, true), "...per 10 s: " .. world.printed[#world.printed])
 SlashCmdList.PARTYDPADLAYOUT("debug")
@@ -354,6 +390,10 @@ SlashCmdList.PARTYDPADLAYOUT("off")
 check(PartyDpadLayoutDB.enabled == false and world.printed[#world.printed]:find("Off", 1, true), "/partydpad off: off, and it says so")
 check(at(unitButton("party2")) == LINE2, "off: FUF's line back at once")
 check(header.events.UNIT_NAME_UPDATE == true, "off: the header hears UNIT_NAME_UPDATE again")
+check(header.attrs._ignore == nil, "off: \"_ignore\" off again")
+p = passes
+tick()
+check(passes == p + 1, "off: the visibility driver's ticks make passes again, as without the addon")
 rosterUpdate("party1", "party2", "party3")
 nextFrame()
 check(at(unitButton("party2")) == LINE2, "off: left alone")
@@ -362,7 +402,8 @@ check(snippetsOff(), "off: no snippets for combat")
 W.fireEvent("PLAYER_REGEN_ENABLED")
 SlashCmdList.PARTYDPADLAYOUT("on")
 check(PartyDpadLayoutDB.enabled == true and world.printed[#world.printed]:find("On", 1, true), "/partydpad on: back on")
-check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80" and header.events.UNIT_NAME_UPDATE == nil, "on: the cross again, the header deaf to names again")
+check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80" and header.events.UNIT_NAME_UPDATE == nil and header.attrs._ignore == "partydpad",
+	"on: the cross again, the header deaf to names and quiet again")
 -- Off in combat: the snippets stay to the end of the fight (they can't be taken off in it), then FUF's line.
 W.fireEvent("PLAYER_REGEN_DISABLED")
 world.combat = true

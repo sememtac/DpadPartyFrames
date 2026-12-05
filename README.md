@@ -19,8 +19,10 @@ targeting shoulder turns the D-pad into party1 up, party2 right, party3 down, pa
 
 `/partydpad` - says whether it's on; `/partydpad on` / `/partydpad off`. `/partydpad gap <0-400>` (default
 60): extra room between the frames side by side, for the buffs FUF draws on a frame's left and the debuffs on
-its right. `/partydpad debug`: every 10 s, what made FUF's party block lay itself out and how many frames this
-addon moved (in steady play: nothing). Move the block with FUF's movers as before (`/fuf unlock`); the cross
+its right. `/partydpad debug`: every 10 s, what reached FUF's party block (`header attribute <name>`,
+`header OnEvent <event>`, `header OnShow`...), how often it laid itself out (`header pass`), and how many frames
+this addon moved (`frames moved`). In steady play: `header attribute statehidden` about 50 (Blizzard's
+visibility driver, now without effect) and no passes, no frames moved. Move the block with FUF's movers as before (`/fuf unlock`); the cross
 hangs from the block's corner the way FUF grows it (top-left by default).
 
 ## How it works
@@ -33,13 +35,23 @@ button's `unit` attribute, so FUF's sort by role doesn't matter. Spacing comes f
 (`yOffset` / `xOffset` between members, `columnSpacing` between lines), so castbars, party targets and pets
 FUF fits between frames still fit.
 
-- **Out of combat**, the addon post-hooks the header's OnShow / OnHide / OnEvent / OnAttributeChanged
-  (`HookScript`) and moves the buttons straight after each pass of the header's - the same frame, so FUF's line
-  is never drawn - and only the buttons not already in place.
-- **Fewer passes:** `UNIT_NAME_UPDATE` fires all the time (every nameplate), and its passes made the text
-  shake. The header needs it only to sort by name (FUF sorts by index), so it doesn't hear it while this is on
-  (unregistered out of combat). When a party member's name changes (it resolves after joining) the addon asks
-  for a pass itself, as that event did: FUF redraws a member whose name changed in one.
+- **Out of combat** each button goes to its unit's place the moment the header hands it its unit (a
+  `HookScript` on the button's OnAttributeChanged), before the header goes on - the same moment as the combat
+  snippet below. Moving the buttons back after the whole pass, even in the same frame, made the text shake. The
+  header's OnShow / OnHide / OnEvent / OnAttributeChanged are post-hooked too, to work the places out again when
+  FUF restyles the block; buttons already in place are left alone.
+- **Fewer passes.** Every pass moves the buttons into FUF's line and back, so the needless ones are cut:
+  - Blizzard's visibility driver (SecureStateDriver.lua's `resolveDriver`; FUF hides the party block in raids
+    with one) sets the header's `statehidden` every 0.2 s and on every target change, modifier key and more,
+    changed or not - and every attribute change was a pass: five a second. The header's own switch,
+    `"_ignore"` (`SecureGroupHeader_OnAttributeChanged` makes no pass while it's set), stays on while this is on.
+    FUF sets and clears it around its restyles (to nil, not to what it was), so it goes back on after each:
+    FUF ends a restyle by hiding the header (and showing it), and this follows the hide. Never over FUF's own
+    value. The block still lays out when shown and on `GROUP_ROSTER_UPDATE`, as FUF needs.
+  - `UNIT_NAME_UPDATE` fires all the time (every nameplate). The header needs it only to sort by name (FUF sorts
+    by index), so it doesn't hear it while this is on (unregistered out of combat). When a party member's name
+    changes (it resolves after joining) the addon asks for a pass itself - `"_ignore"` off for it, on again -
+    as that event did: FUF redraws a member whose name changed in one.
 - **In combat** addon code may not move the buttons, so each carries a snippet the header runs as secure code
   as it hands the button its unit (configureChildren's `refreshUnitChange`): the button goes to its unit's place
   in that same pass - a roster change mid-fight included. The places are the button's attributes
@@ -53,8 +65,8 @@ FUF fits between frames still fit.
   instead of adding a second one.
 - A raid in the block (any unit that isn't party1-4 / player): FUF's layout is left alone.
 - FUF's test mode (its `ForeverUnitFramesPartyTest1..5` members) is arranged the same way.
-- It writes only FUF's frames (anchors, attributes, the header's `UNIT_NAME_UPDATE`); nothing of Blizzard's
-  gamepad UI.
+- It writes only FUF's frames (anchors, attributes, the header's `"_ignore"` and `UNIT_NAME_UPDATE`); nothing
+  of Blizzard's gamepad UI. `/partydpad off` gives the header back as it was.
 
 Limits: FUF's mover and options outline still show the block as a column; pets in FUF's "list" layout hang
 under the header's bottom (pets "beside" their member follow it). A `/reload` in combat skips
@@ -74,7 +86,8 @@ to. The other suites: the addon's behaviour against mocks of the game's widgets.
       the member placed in that direction.
 - [ ] Left and right frames' auras clear each other (else `/partydpad gap 100`...).
 - [ ] No flicker and no shaking text out of combat (in town, with nameplates about); `/partydpad debug` shows
-      no header passes and no frames moved while nothing changes.
+      `header attribute statehidden` (about 50) but no `header pass` and no `frames moved` while nothing
+      changes.
 - [ ] The diamond holds through a fight, with no "Interface action failed" and no Lua error.
 - [ ] Someone leaves / joins in combat: their frame goes / comes at once, in the right place.
 - [ ] Combat ends: no Lua error ("Cannot call restricted closure from insecure code").
