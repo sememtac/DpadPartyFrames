@@ -1,5 +1,11 @@
 # Party D-pad Layout
 
+## 0.3.1
+
+- Blizzard's raid-style party frames: the cross sits centred under the "Party" title (from the left when raid frames
+  are in rows), the rows a little apart; Edit Mode's preview fills the whole cross, so you can see it without a full
+  group.
+
 ## 0.3.0
 
 - Works with any party frames built on Blizzard's group header - Forever Unit Frames and most unit frame addons -

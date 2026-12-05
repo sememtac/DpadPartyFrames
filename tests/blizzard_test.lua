@@ -109,16 +109,28 @@ end
 -- under the title.
 local compactOrder = { "player", "party1", "party2", "party3", "party4" }
 local compactMembers = {}
+local horizontalGroups = false -- Edit Mode's raid frame option: members in a row
 function CompactRaidGroup_UpdateLayout(frame)
 	blizzardOnly("CompactRaidGroup_UpdateLayout")
 	local name = frame:GetName()
 	local first = _G[name .. "Member1"]
+	frame.title:ClearAllPoints()
 	first:ClearAllPoints()
-	first:SetPoint("TOP", frame, "TOP", 0, -frame.title:GetHeight())
+	if horizontalGroups then
+		frame.title:SetPoint("TOPLEFT")
+		first:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -frame.title:GetHeight())
+	else
+		frame.title:SetPoint("TOP")
+		first:SetPoint("TOP", frame, "TOP", 0, -frame.title:GetHeight())
+	end
 	for i = 2, 5 do
 		local member = _G[name .. "Member" .. i]
 		member:ClearAllPoints()
-		member:SetPoint("TOP", _G[name .. "Member" .. (i - 1)], "BOTTOM", 0, 0)
+		if horizontalGroups then
+			member:SetPoint("LEFT", _G[name .. "Member" .. (i - 1)], "RIGHT", 0, 0)
+		else
+			member:SetPoint("TOP", _G[name .. "Member" .. (i - 1)], "BOTTOM", 0, 0)
+		end
 	end
 end
 local function generateCompact()
@@ -235,13 +247,15 @@ for _, member in ipairs(classic) do member:Hide() end
 CompactPartyFrame = generateCompact()
 compactOrder = { "party2", "player", "party1", "party4", "party3" } -- sorted by role
 W.fireEvent("GROUP_ROSTER_UPDATE")
--- 90 x 36 frames touching, 60 side by side; the player in the middle: a plus 390 wide; under the 14-high title.
-check(compactAt("player") == "TOPLEFT CompactPartyFrame TOPLEFT 150 -50", "raid-style: the player in the middle: " .. compactAt("player"))
-check(compactAt("party1") == "TOPLEFT CompactPartyFrame TOPLEFT 150 -14", "party1 over it, under the title")
-check(compactAt("party2") == "TOPLEFT CompactPartyFrame TOPLEFT 300 -50" and compactAt("party4") == "TOPLEFT CompactPartyFrame TOPLEFT 0 -50", "party2 right, party4 left")
-check(compactAt("party3") == "TOPLEFT CompactPartyFrame TOPLEFT 150 -86", "party3 under it")
-check(compactMembers[1].attrs.unit == "party2" and at(compactMembers[1]) == "TOPLEFT CompactPartyFrame TOPLEFT 300 -50", "placed by unit: the first member, holding party2, goes right")
-check(compactTicker.attrs.count == 5 and compactTicker.attrs.key1 == nil and compactTicker.attrs["x-player"] == 150, "its ticker goes by unit")
+-- 90 x 36 frames, 60 apart side by side, rows 8 apart; the player in the middle: a plus 390 wide, centred under
+-- the 14-high title as Blizzard's column is (its left edge 195 left of the block's top).
+check(compactAt("player") == "TOPLEFT CompactPartyFrame TOP -45 -58", "raid-style: the player in the middle: " .. compactAt("player"))
+check(compactAt("party1") == "TOPLEFT CompactPartyFrame TOP -45 -14", "party1 over it, under the title, centred on it")
+check(compactAt("party2") == "TOPLEFT CompactPartyFrame TOP 105 -58" and compactAt("party4") == "TOPLEFT CompactPartyFrame TOP -195 -58", "party2 right, party4 left")
+check(compactAt("party3") == "TOPLEFT CompactPartyFrame TOP -45 -102", "party3 under it")
+check(compactMembers[1].attrs.unit == "party2" and at(compactMembers[1]) == "TOPLEFT CompactPartyFrame TOP 105 -58", "placed by unit: the first member, holding party2, goes right")
+check(compactTicker.attrs.count == 5 and compactTicker.attrs.key1 == nil and compactTicker.attrs["x-player"] == -45
+	and compactTicker.attrs.corner == "TOP", "its ticker goes by unit, from the block's top")
 -- In combat the sort order changes (someone left); Blizzard re-sorts and lays out its column; the ticker follows the units.
 W.fireEvent("PLAYER_REGEN_DISABLED")
 world.combat = true
@@ -249,7 +263,7 @@ compactOrder = { "player", "party1", "party2", "party3" }
 W.fireEvent("GROUP_ROSTER_UPDATE")
 check(at(compactMembers[2]) == "TOP CompactPartyFrameMember1 BOTTOM 0 0", "(Blizzard's column in combat)")
 R.tick()
-check(at(compactMembers[1]) == "TOPLEFT CompactPartyFrame TOPLEFT 150 -50" and at(compactMembers[4]) == "TOPLEFT CompactPartyFrame TOPLEFT 150 -86",
+check(at(compactMembers[1]) == "TOPLEFT CompactPartyFrame TOP -45 -58" and at(compactMembers[4]) == "TOPLEFT CompactPartyFrame TOP -45 -102",
 	"the ticker places each by its new unit: the player middle, party3 down")
 check(not compactMembers[5]:IsShown(), "(the leaver's frame hidden by Blizzard)")
 m = moves
@@ -267,6 +281,25 @@ check(at(compactMembers[2]) == "TOP CompactPartyFrameMember1 BOTTOM 0 0", "...in
 world.combat = false
 R.tick()
 
+-- One party member (the usual first try): party1 up, the player in the middle, nothing else.
+compactOrder = { "party1", "player" }
+W.fireEvent("GROUP_ROSTER_UPDATE")
+check(compactAt("party1") == "TOPLEFT CompactPartyFrame TOP -45 -14" and compactAt("player") == "TOPLEFT CompactPartyFrame TOP -45 -58",
+	"one member: party1 up, the player under it, both under the title")
+-- Edit Mode shows every slot, the empty ones as the player: the whole cross, to preview.
+compactOrder = { "party1", "player", "player", "player", "player" }
+W.fireEvent("GROUP_ROSTER_UPDATE")
+check(at(compactMembers[2]) == "TOPLEFT CompactPartyFrame TOP -45 -58", "Edit Mode: the first player in the middle")
+check(at(compactMembers[3]) == "TOPLEFT CompactPartyFrame TOP 105 -58" and at(compactMembers[4]) == "TOPLEFT CompactPartyFrame TOP -45 -102"
+	and at(compactMembers[5]) == "TOPLEFT CompactPartyFrame TOP -195 -58", "...the others in the free places: right, down, left")
+-- Raid frames in rows (Edit Mode's horizontal groups): the title and the row from the left, so the cross too.
+horizontalGroups = true
+compactOrder = { "player", "party1", "party2", "party3", "party4" }
+W.fireEvent("GROUP_ROSTER_UPDATE")
+check(compactAt("party4") == "TOPLEFT CompactPartyFrame TOPLEFT 0 -58" and compactAt("party1") == "TOPLEFT CompactPartyFrame TOPLEFT 150 -14",
+	"rows: the cross from the block's top-left, under the title: " .. compactAt("party4"))
+horizontalGroups = false
+
 -- ---- /partydpad off ----------------------------------------------------------------------------------------------------
 compactOrder = { "player", "party1", "party2", "party3", "party4" }
 W.fireEvent("GROUP_ROSTER_UPDATE")
@@ -280,7 +313,7 @@ check(at(compactMembers[2]) == "TOP CompactPartyFrameMember1 BOTTOM 0 0", "off: 
 world.combat = false
 R.tick()
 SlashCmdList.PARTYDPADLAYOUT("on")
-check(compactAt("party1") == "TOPLEFT CompactPartyFrame TOPLEFT 150 -14" and compactTicker.attrs.count == 5, "on: the cross and the ticker again")
+check(compactAt("party1") == "TOPLEFT CompactPartyFrame TOP -45 -14" and compactTicker.attrs.count == 5, "on: the cross and the ticker again")
 
 check(#W.violations == 0, "nothing done that Blizzard's widgets refuse, none of its layouts run as the addon's (" .. table.concat(W.violations, ", ") .. ")")
 H.finish()

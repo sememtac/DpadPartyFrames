@@ -84,7 +84,11 @@ is anchored by.
   each goes by its slot, not its `unit` attribute, which a vehicle swaps. Its room between members is Blizzard's
   (`PartyFrame.spacing`). Followed with `hooksecurefunc(PartyFrame, "Layout")` - Mixin put `Layout` on the frame.
 - **Raid-style**: `CompactPartyFrame`'s members, the player and party1..4, sorted again on every roster change - each
-  goes by its unit; the player in the middle; under the block's title. Followed with
+  goes by its unit; the player in the middle; under the block's title and lined up with it as Blizzard's own layout
+  is - centred under it in a column, from the left in rows (Edit Mode's horizontal groups; read from where Blizzard
+  anchored the title) - rows 8 apart (Blizzard's touch). Edit Mode shows every slot, those without a member as the
+  player (`RefreshMembers`' usePlayerOverride): the first goes in the middle, the others to the free places - the
+  whole cross, to preview without a full group. Followed with
   `hooksecurefunc("CompactRaidGroup_UpdateLayout")`, filtered to `CompactPartyFrame` (its `RefreshMembers` ends with it).
 - **In combat** Blizzard lays them out again on a roster change, and nothing secure runs inside that layout to hook.
   A secure ticker puts them back: a `SecureHandlerStateTemplate` frame per kind, state driver `[combat] tock; idle`,
@@ -124,7 +128,7 @@ and minimal Blizzard layouts (ClearAllPoints + SetPoint chains, as theirs). Only
 - [ ] **Blizzard's classic frames** (FUF off for a session - FUF hides Blizzard's): the diamond; a fight; someone
       joining or leaving mid-fight - back in place within a moment.
 - [ ] **Blizzard's raid-style frames** (Edit Mode > Party Frames > "Raid-Style Party Frames"): the plus, you in the
-      middle; the same fight checks.
+      middle, centred under "Party"; Edit Mode's preview shows the whole plus; the same fight checks.
 - [ ] Left and right frames' auras clear each other (else `/partydpad gap 100`...).
 - [ ] Another unit frame addon's party block, if there's one to try.
 - [ ] `/partydpad off` / `on`; both stick across `/reload`.

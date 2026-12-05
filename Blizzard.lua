@@ -157,6 +157,30 @@ local function CompactMembers()
 	return members;
 end
 
+-- Between the rows (Blizzard's raid-style frames touch).
+local COMPACT_ROW_GAP = 8;
+
+-- The unit each member's place is for. Edit Mode shows every slot, those without a member as the player
+-- (CompactPartyFrameMixin:RefreshMembers' usePlayerOverride): the first player goes in the middle, the others to
+-- the free places in turn - the whole cross, to preview.
+local function CompactUnits(members)
+	local units, taken, spare = {}, {}, {};
+	for i, member in ipairs(members) do
+		local unit = member:GetAttribute("unit");
+		if unit and not taken[unit] then
+			units[i], taken[unit] = unit, true;
+		elseif unit == "player" then
+			spare[#spare + 1] = i;
+		end
+	end
+	for _, unit in ipairs(ns.PARTY_UNITS) do
+		if #spare > 0 and not taken[unit] then
+			units[table.remove(spare, 1)], taken[unit] = unit, true;
+		end
+	end
+	return units;
+end
+
 local function CompactLayout()
 	local frame = CompactPartyFrame;
 	if not frame then
@@ -177,17 +201,24 @@ local function CompactLayout()
 	if #members == 0 then
 		return;
 	end
-	-- Under its title, as Blizzard's column is; the player is always a member: the plus.
+	-- Under its title and lined up with it, as Blizzard's own layout is: centred under it in a column (the title
+	-- at the block's TOP), from the left in a row (at its TOPLEFT); rows a little apart. The player is always a
+	-- member: the plus.
 	local top = frame.title and frame.title:GetHeight() or 0;
-	local offsets = ns.Offsets(members[1]:GetWidth(), members[1]:GetHeight(), "TOPLEFT", "TOPLEFT",
-		Setting("gap"), 0, true, frame:GetEffectiveScale(), top);
-	Publish(compactTicker, members, nil, offsets, "TOPLEFT", "TOPLEFT");
+	local corner = frame.title and frame.title:GetPoint(1) == "TOPLEFT" and "TOPLEFT" or "TOP";
+	local offsets = ns.Offsets(members[1]:GetWidth(), members[1]:GetHeight(), corner, "TOPLEFT",
+		Setting("gap"), COMPACT_ROW_GAP, true, frame:GetEffectiveScale(), top);
+	Publish(compactTicker, members, nil, offsets, "TOPLEFT", corner);
 	if frame:IsVisible() then
+		local shown = {};
 		for _, member in ipairs(members) do
 			if member:IsShown() then
-				local unit = member:GetAttribute("unit");
-				ns.Place(member, unit and offsets[unit], "TOPLEFT", frame, "TOPLEFT");
+				shown[#shown + 1] = member;
 			end
+		end
+		local units = CompactUnits(shown);
+		for i, member in ipairs(shown) do
+			ns.Place(member, units[i] and offsets[units[i]], "TOPLEFT", frame, corner);
 		end
 	end
 end
