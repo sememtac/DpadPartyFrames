@@ -7,6 +7,7 @@
 ## OptionalDeps: ForeverUnitFrames
 ## X-License: MIT
 ## X-Website: https://github.com/sememtac/DpadPartyFrames
+## X-Curse-Project-ID: 1855470
 ## IconTexture: Interface\AddOns\DpadPartyFrames\media\icon
 
 Core.lua
