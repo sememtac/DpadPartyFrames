@@ -1,4 +1,4 @@
--- Party D-pad Layout: lays your party frames out like the D-pad, so each member sits where the
+-- D-pad Party Frames: lays your party frames out like the D-pad, so each member sits where the
 -- friendly-targeting shoulder + D-pad reaches them. Blizzard's fixed party targeting
 -- (FriendlyTargetingActionBar.lua, GamepadUsePartyTargeting): party1 up, party2 right, party3 down, party4
 -- left, the player on the bottom face button. Swapping the D-pad and face buttons keeps the directions.
@@ -7,7 +7,7 @@
 -- - Headers.lua: frames a SecureGroupHeaderTemplate makes - Forever Unit Frames' party block, and those of
 --   most unit frame addons (any header showing party members);
 -- - Blizzard.lua: Blizzard's own party frames, classic and raid-style.
--- This file: the settings, the cross, an event hub, /partydpad.
+-- This file: the settings, the cross, an event hub, /dpadparty.
 
 local ADDON_NAME, ns = ...;
 
@@ -28,8 +28,8 @@ local DEFAULTS = {
 local MAX_GAP = 400;
 
 local function DB()
-	PartyDpadLayoutDB = PartyDpadLayoutDB or {};
-	return PartyDpadLayoutDB;
+	DpadPartyFramesDB = DpadPartyFramesDB or {};
+	return DpadPartyFramesDB;
 end
 
 local function Setting(key)
@@ -41,12 +41,12 @@ local function Setting(key)
 end
 
 local function Print(message)
-	print("|cff33ff99Party D-pad Layout|r: " .. message);
+	print("|cff33ff99D-pad Party Frames|r: " .. message);
 end
 
 ns.DB, ns.Setting, ns.Print = DB, Setting, Print;
 
--- The side gap for a kind of party frame: the player's /partydpad gap, else that kind's own (own) - wide for frames
+-- The side gap for a kind of party frame: the player's /dpadparty gap, else that kind's own (own) - wide for frames
 -- that draw buffs and debuffs beside a member, narrow for those that draw them inside.
 function ns.SideGap(own)
 	local gap = DB().gap;
@@ -56,7 +56,7 @@ function ns.SideGap(own)
 	return gap;
 end
 
--- /partydpad debug: what reached the party frames and how many this addon moved, every 10 s.
+-- /dpadparty debug: what reached the party frames and how many this addon moved, every 10 s.
 local tally;
 
 function ns.Count(what)
@@ -170,7 +170,7 @@ local function ApplyAll()
 	end
 end
 
--- ---- /partydpad -----------------------------------------------------------------------------------------------
+-- ---- /dpadparty -----------------------------------------------------------------------------------------------
 
 local ticker;
 
@@ -188,8 +188,8 @@ local function Report()
 	tally = {};
 end
 
-SLASH_PARTYDPADLAYOUT1 = "/partydpad";
-SlashCmdList.PARTYDPADLAYOUT = function(message)
+SLASH_DPADPARTYFRAMES1 = "/dpadparty";
+SlashCmdList.DPADPARTYFRAMES = function(message)
 	message = strtrim(message or ""):lower();
 	local gap = tonumber(message:match("^gap%s+(%-?%d+)$"));
 	if message == "gap reset" then
@@ -203,7 +203,7 @@ SlashCmdList.PARTYDPADLAYOUT = function(message)
 		else
 			tally = {};
 			ticker = C_Timer.NewTicker(10, Report);
-			Print("debug on: every 10 s, what reached the party frames, how often they laid themselves out, and how many frames this moved. /partydpad debug again to stop.");
+			Print("debug on: every 10 s, what reached the party frames, how often they laid themselves out, and how many frames this moved. /dpadparty debug again to stop.");
 		end
 		return;
 	elseif gap then
@@ -217,5 +217,5 @@ SlashCmdList.PARTYDPADLAYOUT = function(message)
 		end
 	end
 	local gapText = DB().gap and ("side gap " .. DB().gap) or "side gap: each kind's own";
-	Print(("%s, %s. /partydpad on | off | gap <0-%d> | gap reset | debug"):format(Setting("enabled") and "On" or "Off", gapText, MAX_GAP));
+	Print(("%s, %s. /dpadparty on | off | gap <0-%d> | gap reset | debug"):format(Setting("enabled") and "On" or "Off", gapText, MAX_GAP));
 end;

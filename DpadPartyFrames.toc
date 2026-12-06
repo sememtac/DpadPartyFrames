@@ -1,13 +1,13 @@
 ## Interface: 16001
-## Title: Party D-pad Layout
+## Title: D-pad Party Frames
 ## Notes: Lays your party frames out like the D-pad - party1 up, party2 right, party3 down, party4 left - so the controller's party targeting matches the screen.
 ## Author: Catmemes
 ## Version: @project-version@
-## SavedVariables: PartyDpadLayoutDB
+## SavedVariables: DpadPartyFramesDB
 ## OptionalDeps: ForeverUnitFrames
 ## X-License: MIT
-## X-Website: https://github.com/sememtac/PartyDpadLayout
-## IconTexture: Interface\AddOns\PartyDpadLayout\media\icon
+## X-Website: https://github.com/sememtac/DpadPartyFrames
+## IconTexture: Interface\AddOns\DpadPartyFrames\media\icon
 
 Core.lua
 Headers.lua

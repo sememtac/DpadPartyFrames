@@ -13,7 +13,7 @@ end
 H.root = root
 H.WINDOWS = WINDOWS
 H.libDir = H.root .. "/tests/lib"
-H.ADDON = "PartyDpadLayout"
+H.ADDON = "DpadPartyFrames"
 
 local failures, passes = 0, 0
 local quiet = os.getenv("GC_TESTS_QUIET") == "1"
@@ -58,10 +58,10 @@ function H.tocFiles()
 end
 
 -- Globals the addon may create, by name: its saved variables, named frames and slash commands. (A name, not a
--- prefix: once the addon is several files, any of them could leak a PartyDpadLayoutSomething unseen.) Add each
+-- prefix: once the addon is several files, any of them could leak a DpadPartyFramesSomething unseen.) Add each
 -- named frame the addon makes.
 local ALLOWED_GLOBALS = {
-	PartyDpadLayoutDB = true, SLASH_PARTYDPADLAYOUT1 = true,
+	DpadPartyFramesDB = true, SLASH_DPADPARTYFRAMES1 = true,
 }
 H.addonGlobals = {} -- name -> file, for every new global the addon's code created
 

@@ -54,7 +54,7 @@ end
 ns.SNIPPET = SNIPPET;
 
 -- This addon's value for a header's "_ignore" (SecureGroupHeader_OnAttributeChanged: any value, no pass).
-local QUIET = "partydpad";
+local QUIET = "dpadparty";
 -- What the cross is worked out from, of a header's attributes: the header is laid out again when one changes.
 local GEOMETRY = { point = true, xOffset = true, yOffset = true, columnSpacing = true, showPlayer = true };
 

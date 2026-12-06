@@ -1,4 +1,4 @@
--- Party D-pad Layout, Blizzard.lua: Blizzard's own party frames, classic and raid-style. Behaviour tests against mocks of
+-- D-pad Party Frames, Blizzard.lua: Blizzard's own party frames, classic and raid-style. Behaviour tests against mocks of
 -- the game's widgets and Blizzard's layouts. Run: tests/run.sh (from the repo root).
 local lib = debug.getinfo(1, "S").source:gsub("^@", ""):gsub("[^/\\]*$", "") .. "lib/"
 local H = dofile(lib .. "harness.lua")
@@ -181,8 +181,8 @@ end
 
 -- ---- load --------------------------------------------------------------------------------------------------------
 H.loadAddon({})
-PartyDpadLayoutDB = nil
-W.fireEvent("ADDON_LOADED", "PartyDpadLayout")
+DpadPartyFramesDB = nil
+W.fireEvent("ADDON_LOADED", "DpadPartyFrames")
 W.fireEvent("PLAYER_LOGIN")
 nextFrame()
 local tickers = {}
@@ -301,18 +301,18 @@ check(compactAt("party4") == "TOPLEFT CompactPartyFrame TOPLEFT 0 -58" and compa
 horizontalGroups = false
 W.fireEvent("GROUP_ROSTER_UPDATE") -- (Blizzard lays the block out again when the option changes)
 
--- The side gap: /partydpad gap sets it for every kind of party frame; "gap reset" gives each kind its own again.
-SlashCmdList.PARTYDPADLAYOUT("gap 30")
+-- The side gap: /dpadparty gap sets it for every kind of party frame; "gap reset" gives each kind its own again.
+SlashCmdList.DPADPARTYFRAMES("gap 30")
 check(compactAt("party2") == "TOPLEFT CompactPartyFrame TOP 75 -58" and world.printed[#world.printed]:find("side gap 30", 1, true),
-	"/partydpad gap 30: 30 side by side, and it says so: " .. compactAt("party2"))
-SlashCmdList.PARTYDPADLAYOUT("gap reset")
-check(compactAt("party2") == "TOPLEFT CompactPartyFrame TOP 53 -58" and PartyDpadLayoutDB.gap == nil
-	and world.printed[#world.printed]:find("each kind's own", 1, true), "/partydpad gap reset: each kind's own again")
+	"/dpadparty gap 30: 30 side by side, and it says so: " .. compactAt("party2"))
+SlashCmdList.DPADPARTYFRAMES("gap reset")
+check(compactAt("party2") == "TOPLEFT CompactPartyFrame TOP 53 -58" and DpadPartyFramesDB.gap == nil
+	and world.printed[#world.printed]:find("each kind's own", 1, true), "/dpadparty gap reset: each kind's own again")
 
--- ---- /partydpad off ----------------------------------------------------------------------------------------------------
+-- ---- /dpadparty off ----------------------------------------------------------------------------------------------------
 compactOrder = { "player", "party1", "party2", "party3", "party4" }
 W.fireEvent("GROUP_ROSTER_UPDATE")
-SlashCmdList.PARTYDPADLAYOUT("off")
+SlashCmdList.DPADPARTYFRAMES("off")
 check(classicTicker.attrs.count == 0 and compactTicker.attrs.count == 0, "off: the tickers stop")
 W.fireEvent("GROUP_ROSTER_UPDATE")
 check(at(compactMembers[2]) == "TOP CompactPartyFrameMember1 BOTTOM 0 0", "off: Blizzard's own layout stays")
@@ -321,7 +321,7 @@ R.tick()
 check(at(compactMembers[2]) == "TOP CompactPartyFrameMember1 BOTTOM 0 0", "off: nothing in combat either")
 world.combat = false
 R.tick()
-SlashCmdList.PARTYDPADLAYOUT("on")
+SlashCmdList.DPADPARTYFRAMES("on")
 check(compactAt("party1") == "TOPLEFT CompactPartyFrame TOP -45 -14" and compactTicker.attrs.count == 5, "on: the cross and the ticker again")
 
 check(#W.violations == 0, "nothing done that Blizzard's widgets refuse, none of its layouts run as the addon's (" .. table.concat(W.violations, ", ") .. ")")

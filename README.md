@@ -1,14 +1,19 @@
-# Party D-pad Layout
+# D-pad Party Frames
 
 Lays your party frames out like the D-pad - party1 up, party2 right, party3 down, party4 left - so the
-controller's party targeting matches what you see. For healers and anyone who targets party members a lot with a
-controller.
+controller's party targeting matches what you see. Healers, and anyone who targets party members a lot with a
+controller, watch the health bars, not the crossbar's portraits: with the frames in a column, every press means
+working out which direction the dropping bar is. In the cross, the bar you see is the direction you press.
 
-For World of Warcraft: Forever (Interface 16001).
+For World of Warcraft: Forever (Interface 16001). Tested with Forever Unit Frames and Blizzard's raid-style party
+frames.
 
-Uses Settings > Gamepad > "Party Targeting" (`GamepadUsePartyTargeting`): holding the friendly-targeting shoulder
-turns the D-pad into party1 up, party2 right, party3 down, party4 left (and the bottom face button into you).
-Party1..4 are join-order slots, not places on the screen - which is why the frames have to match them.
+Uses the gamepad's party targeting (Settings > Gamepad; CVar `GamepadUsePartyTargeting`): holding the
+friendly-targeting shoulder turns the D-pad into party1 up, party2 right, party3 down, party4 left (and the bottom
+face button into you). Party1..4 are join-order slots, not places on the screen - which is why the frames have to
+match them.
+
+![Blizzard's raid-style party frames laid out like the D-pad](media/listing/01-blizzard-raid-style.png)
 
 ```
         [party1]                        [party1]
@@ -27,12 +32,12 @@ A unit frame addon that builds its party frames some other way needs its own ada
 
 ## Using it
 
-`/partydpad` - says whether it's on; `/partydpad on` / `/partydpad off`. `/partydpad gap <0-400>`: extra room
-between the frames side by side, for every kind of party frame; `/partydpad gap reset`: each kind's own again -
+`/dpadparty` - says whether it's on; `/dpadparty on` / `/dpadparty off`. `/dpadparty gap <0-400>`: extra room
+between the frames side by side, for every kind of party frame; `/dpadparty gap reset`: each kind's own again -
 60 for unit frame addons (they draw buffs and debuffs beside a member: FUF buffs left, debuffs right), 20 for
 Blizzard's classic frames (auras along the bottom, growing right; on top of Blizzard's own 10), 8 for its
 raid-style ones (auras inside; the same as between their rows).
-`/partydpad debug`: every 10 s, what reached the party frames (`header attribute <name>`, `header OnEvent
+`/dpadparty debug`: every 10 s, what reached the party frames (`header attribute <name>`, `header OnEvent
 <event>`, `Blizzard party layout`...), how often a header laid itself out (`header pass`), and how many frames this
 addon moved (`frames moved`). In steady play: no passes, no frames moved.
 
@@ -42,7 +47,7 @@ block's anchor the way the block grew from it.
 ## How it works
 
 `Core.lua` has the settings, the cross (`ns.Offsets`: each unit's anchor offset, on the pixel grid), an event hub
-and `/partydpad`; `Headers.lua` and `Blizzard.lua` each handle one kind of party frame.
+and `/dpadparty`; `Headers.lua` and `Blizzard.lua` each handle one kind of party frame.
 
 ### Group headers (Headers.lua)
 
@@ -101,7 +106,7 @@ is anchored by.
   are its own attributes, its frames frame refs. Made at login (protected frames), or after combat when a `/reload`
   landed in one.
 - Nothing of Blizzard's is written to but these frames' anchors, and none of its functions is called - not even to
-  lay them out again when this is switched off (that would run Blizzard's layout as addon code): `/partydpad off`
+  lay them out again when this is switched off (that would run Blizzard's layout as addon code): `/dpadparty off`
   stops the tickers, and Blizzard's next layout (the next roster change) or a `/reload` brings its column back.
 - With another addon's party frames, Blizzard's stay hidden (FUF conceals them), and so untouched.
 
@@ -125,13 +130,13 @@ and minimal Blizzard layouts (ClearAllPoints + SetPoint chains, as theirs). Only
 
 - [ ] It loads with no Lua error (`/console scriptErrors 1` first).
 - [ ] **FUF** (the regression check): the diamond out of combat and in a fight, no shaking text, someone joining or
-      leaving mid-fight goes straight to their place; `/partydpad debug` shows `header attribute statehidden` (about
+      leaving mid-fight goes straight to their place; `/dpadparty debug` shows `header attribute statehidden` (about
       50) but no `header pass` and no `frames moved` while nothing changes.
 - [ ] Combat ends: no Lua error ("Cannot call restricted closure from insecure code").
 - [ ] **Blizzard's classic frames** (FUF off for a session - FUF hides Blizzard's): the diamond; a fight; someone
       joining or leaving mid-fight - back in place within a moment.
 - [ ] **Blizzard's raid-style frames** (Edit Mode > Party Frames > "Raid-Style Party Frames"): the plus, you in the
       middle, centred under "Party"; Edit Mode's preview shows the whole plus; the same fight checks.
-- [ ] Left and right frames' auras clear each other (else `/partydpad gap 100`...).
+- [ ] Left and right frames' auras clear each other (else `/dpadparty gap 100`...).
 - [ ] Another unit frame addon's party block, if there's one to try.
-- [ ] `/partydpad off` / `on`; both stick across `/reload`.
+- [ ] `/dpadparty off` / `on`; both stick across `/reload`.

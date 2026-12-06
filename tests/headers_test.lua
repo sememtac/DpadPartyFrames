@@ -1,4 +1,4 @@
--- Party D-pad Layout, Headers.lua: party frames a SecureGroupHeaderTemplate makes - Forever Unit Frames' party block
+-- D-pad Party Frames, Headers.lua: party frames a SecureGroupHeaderTemplate makes - Forever Unit Frames' party block
 -- as the fixture. Behaviour tests against mocks of the game's widgets. Run: tests/run.sh (from the repo root).
 local lib = debug.getinfo(1, "S").source:gsub("^@", ""):gsub("[^/\\]*$", "") .. "lib/"
 local H = dofile(lib .. "harness.lua")
@@ -185,11 +185,11 @@ end
 -- ---- load ---------------------------------------------------------------------------------------------------
 local ns = {}
 H.loadAddon(ns)
-check(SlashCmdList.PARTYDPADLAYOUT ~= nil and SLASH_PARTYDPADLAYOUT1 == "/partydpad", "/partydpad")
+check(SlashCmdList.DPADPARTYFRAMES ~= nil and SLASH_DPADPARTYFRAMES1 == "/dpadparty", "/dpadparty")
 -- The game loads the saved table after the addon's files, then fires ADDON_LOADED.
-PartyDpadLayoutDB = nil
-W.fireEvent("ADDON_LOADED", "PartyDpadLayout")
-check(type(PartyDpadLayoutDB) == "table", "the saved table, once the game has loaded it")
+DpadPartyFramesDB = nil
+W.fireEvent("ADDON_LOADED", "DpadPartyFrames")
+check(type(DpadPartyFramesDB) == "table", "the saved table, once the game has loaded it")
 
 -- ---- the snippet, as Blizzard would take it --------------------------------------------------------------------
 check(S.compileError(ns.SNIPPET, "self") == nil, "Blizzard compiles the snippet (no 'function', no braces)")
@@ -215,7 +215,7 @@ nextFrame() -- set up, out of the pass that found it
 check(header.events.UNIT_NAME_UPDATE == nil, "the header no longer hears UNIT_NAME_UPDATE")
 check(header.events.GROUP_ROSTER_UPDATE == true, "...but still GROUP_ROSTER_UPDATE (roster changes, in combat too)")
 check(snippetsOff(), "no snippets out of combat")
-check(header.attrs._ignore == "partydpad", "the header's \"_ignore\" on: no pass on attribute changes")
+check(header.attrs._ignore == "dpadparty", "the header's \"_ignore\" on: no pass on attribute changes")
 local p0, m0 = passes, moves
 for _ = 1, 25 do tick() end -- 5 s of the visibility driver
 check(passes == p0 and moves == m0, "the visibility driver's ticks: no pass, nothing moved")
@@ -225,10 +225,10 @@ check(passes == p0 and moves == m0, "the visibility driver's ticks: no pass, not
 -- down centred at 142.5 (snapped to 143).
 check(at(unitButton("party4")) == "TOP header TOPLEFT 99 -80" and at(unitButton("party2")) == "TOP header TOPLEFT 384 -80", "default side gap: " .. at(unitButton("party2")))
 check(at(unitButton("party1")) == "TOP header TOPLEFT 242 0" and at(unitButton("party3")) == "TOP header TOPLEFT 242 -160", "up and down centred over it")
-SlashCmdList.PARTYDPADLAYOUT("gap 1000")
-check(PartyDpadLayoutDB.gap == 400 and world.printed[#world.printed]:find("side gap 400", 1, true), "/partydpad gap: at most 400, and it says so")
-SlashCmdList.PARTYDPADLAYOUT("gap -5")
-check(PartyDpadLayoutDB.gap == 0, "...at least 0")
+SlashCmdList.DPADPARTYFRAMES("gap 1000")
+check(DpadPartyFramesDB.gap == 400 and world.printed[#world.printed]:find("side gap 400", 1, true), "/dpadparty gap: at most 400, and it says so")
+SlashCmdList.DPADPARTYFRAMES("gap -5")
+check(DpadPartyFramesDB.gap == 0, "...at least 0")
 
 -- ---- the diamond: no player in the block ----------------------------------------------------------------------
 -- 198 x 53 frames, 27 between lines and between members: left 0-198, right 225-423, up and down centred on
@@ -264,7 +264,7 @@ p = passes
 world.names.party2 = "Myths"
 W.fireEvent("UNIT_NAME_UPDATE", "party2")
 check(passes == p + 1 and at(unitButton("party2")) == "TOP header TOPLEFT 324 -80", "party2's name resolving: a pass")
-check(header.attrs._ignore == "partydpad", "...asked for with \"_ignore\" off for it, then on again")
+check(header.attrs._ignore == "dpadparty", "...asked for with \"_ignore\" off for it, then on again")
 W.fireEvent("UNIT_NAME_UPDATE", "party2")
 check(passes == p + 1, "the same name again: none")
 world.names.party2 = world.SECRET
@@ -285,7 +285,7 @@ check(at(buttons[2]) == "TOP header TOPLEFT 212 0", "the second, holding party1,
 -- ---- with the player in the block: a plus, the player in the middle ------------------------------------------
 roster = { "player", "party1", "party2", "party3", "party4" }
 fufRestyle({ showPlayer = true })
-check(header.attrs._ignore == "partydpad", "FUF's restyle cleared \"_ignore\"; it's back on after")
+check(header.attrs._ignore == "dpadparty", "FUF's restyle cleared \"_ignore\"; it's back on after")
 check(at(unitButton("player")) == "TOP header TOPLEFT 324 -80", "player in the middle: " .. at(unitButton("player")))
 check(at(unitButton("party1")) == "TOP header TOPLEFT 324 0", "party1 over it")
 check(at(unitButton("party4")) == "TOP header TOPLEFT 99 -80" and at(unitButton("party2")) == "TOP header TOPLEFT 549 -80", "party4 left of it, party2 right")
@@ -397,10 +397,10 @@ for _, fake in ipairs(fakes) do fake:Hide() end
 header:Show()
 nextFrame()
 
--- ---- /partydpad debug -----------------------------------------------------------------------------------------------
-SlashCmdList.PARTYDPADLAYOUT("debug")
+-- ---- /dpadparty debug -----------------------------------------------------------------------------------------------
+SlashCmdList.DPADPARTYFRAMES("debug")
 local ticker = world.tickers[#world.tickers]
-check(ticker ~= nil and world.printed[#world.printed]:find("debug on", 1, true), "/partydpad debug: on, every 10 s")
+check(ticker ~= nil and world.printed[#world.printed]:find("debug on", 1, true), "/dpadparty debug: on, every 10 s")
 W.fireEvent("UNIT_NAME_UPDATE", "nameplate3")
 for _ = 1, 3 do tick() end
 rosterUpdate("party1", "party2", "party3", "party4")
@@ -412,12 +412,12 @@ check(line:find("header OnEvent GROUP_ROSTER_UPDATE 1", 1, true) and line:find("
 	"it counts what reached the header, the passes, and the frames moved: " .. line)
 ticker.fn()
 check(world.printed[#world.printed]:find("nothing", 1, true), "...per 10 s: " .. world.printed[#world.printed])
-SlashCmdList.PARTYDPADLAYOUT("debug")
-check(ticker.cancelled and world.printed[#world.printed]:find("debug off", 1, true), "/partydpad debug again: off")
+SlashCmdList.DPADPARTYFRAMES("debug")
+check(ticker.cancelled and world.printed[#world.printed]:find("debug off", 1, true), "/dpadparty debug again: off")
 
 -- ---- the slash command --------------------------------------------------------------------------------------
-SlashCmdList.PARTYDPADLAYOUT("off")
-check(PartyDpadLayoutDB.enabled == false and world.printed[#world.printed]:find("Off", 1, true), "/partydpad off: off, and it says so")
+SlashCmdList.DPADPARTYFRAMES("off")
+check(DpadPartyFramesDB.enabled == false and world.printed[#world.printed]:find("Off", 1, true), "/dpadparty off: off, and it says so")
 check(at(unitButton("party2")) == LINE2, "off: FUF's line back at once")
 check(header.events.UNIT_NAME_UPDATE == true, "off: the header hears UNIT_NAME_UPDATE again")
 check(header.attrs._ignore == nil, "off: \"_ignore\" off again")
@@ -430,21 +430,21 @@ check(at(unitButton("party2")) == LINE2, "off: left alone")
 W.fireEvent("PLAYER_REGEN_DISABLED")
 check(snippetsOff(), "off: no snippets for combat")
 W.fireEvent("PLAYER_REGEN_ENABLED")
-SlashCmdList.PARTYDPADLAYOUT("on")
-check(PartyDpadLayoutDB.enabled == true and world.printed[#world.printed]:find("On", 1, true), "/partydpad on: back on")
-check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80" and header.events.UNIT_NAME_UPDATE == nil and header.attrs._ignore == "partydpad",
+SlashCmdList.DPADPARTYFRAMES("on")
+check(DpadPartyFramesDB.enabled == true and world.printed[#world.printed]:find("On", 1, true), "/dpadparty on: back on")
+check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80" and header.events.UNIT_NAME_UPDATE == nil and header.attrs._ignore == "dpadparty",
 	"on: the cross again, the header deaf to names and quiet again")
 -- Off in combat: the snippets stay to the end of the fight (they can't be taken off in it), then FUF's line.
 W.fireEvent("PLAYER_REGEN_DISABLED")
 world.combat = true
 W.blockedMessages = 0
-SlashCmdList.PARTYDPADLAYOUT("off")
+SlashCmdList.DPADPARTYFRAMES("off")
 rosterUpdate("party1", "party2", "party3")
 check(at(unitButton("party2")) == "TOP header TOPLEFT 324 -80" and W.blockedMessages == 0, "off in combat: the cross to the end of the fight, nothing refused")
 world.combat = false
 W.fireEvent("PLAYER_REGEN_ENABLED")
 check(snippetsOff() and header.events.UNIT_NAME_UPDATE == true and at(unitButton("party2")) == LINE2, "...then FUF's line, its events back, no snippets")
-SlashCmdList.PARTYDPADLAYOUT("on")
+SlashCmdList.DPADPARTYFRAMES("on")
 nextFrame()
 
 -- ---- any addon's header ------------------------------------------------------------------------------------------
@@ -492,7 +492,7 @@ nextFrame() -- set up, out of the pass that found it
 check(atOther("party1") == "LEFT other CENTER -50 50", "another addon's header: party1 up, centred on its anchor: " .. atOther("party1"))
 check(atOther("party2") == "LEFT other CENTER 2 0" and atOther("party4") == "LEFT other CENTER -102 0", "party2 right, party4 left: " .. atOther("party2") .. ", " .. atOther("party4"))
 check(atOther("party3") == "LEFT other CENTER -50 -50", "party3 down")
-check(other.attrs._ignore == "partydpad", "its \"_ignore\" on")
+check(other.attrs._ignore == "dpadparty", "its \"_ignore\" on")
 check(other.events.UNIT_NAME_UPDATE == true, "sorted by name: it keeps hearing UNIT_NAME_UPDATE")
 -- Its addon changes the spacing with an attribute (no Show): the pass "_ignore" held back comes next frame.
 p = passes

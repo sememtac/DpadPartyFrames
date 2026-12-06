@@ -59,7 +59,7 @@ end
 -- else read as a global is a mistake (a local renamed or left in another file).
 local KNOWN = {}
 for name in ([[
-	C_Timer CreateFrame InCombatLockdown PixelUtil SlashCmdList UIParent UnitName issecretvalue CompactPartyFrame PartyFrame RegisterStateDriver SecureHandlerSetFrameRef hooksecurefunc print strtrim tinsert _G PartyDpadLayoutDB
+	C_Timer CreateFrame InCombatLockdown PixelUtil SlashCmdList UIParent UnitName issecretvalue CompactPartyFrame PartyFrame RegisterStateDriver SecureHandlerSetFrameRef hooksecurefunc print strtrim tinsert _G DpadPartyFramesDB
 	error getmetatable ipairs math next pairs pcall select setmetatable string table tonumber tostring type unpack
 ]]):gmatch("%S+") do KNOWN[name] = true end
 

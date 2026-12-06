@@ -7,7 +7,7 @@
 -- - GetActionInfo is scrubbed: only spell, companion, item, macro, flyout and outfit actions keep their ID.
 -- - HANDLE:GetAttribute gives nothing for a name starting with "_"; HANDLE:SetPoint takes a protected frame's
 --   handle, "$parent", "$screen" or nil as the relative frame, and checks its points and offsets.
--- (Copied from Gesture Commands' tests; ClearAllPoints / SetPoint and the "_" rule added for Party D-pad Layout.)
+-- (Copied from Gesture Commands' tests; ClearAllPoints / SetPoint and the "_" rule added for D-pad Party Frames.)
 local S = {}
 
 -- RestrictedFrames.lua's _set_points.

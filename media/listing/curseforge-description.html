@@ -1,25 +1,43 @@
-<p><img src="https://raw.githubusercontent.com/sememtac/PartyDpadLayout/main/media/listing/01-screenshot.jpg" alt="Party D-pad Layout" /></p>
+<p><img src="https://raw.githubusercontent.com/sememtac/DpadPartyFrames/main/media/listing/01-blizzard-raid-style.png" alt="Blizzard's raid-style party frames laid out like the D-pad" width="480" height="455" /></p>
 
-<p><strong>Lays Forever Unit Frames' party frames out like the D-pad: party1 up, party2 right, party3 down, party4 left.</strong> (Two more sentences: who it's for and what it changes in play.)</p>
+<p><strong>Your party frames, laid out like the D-pad.</strong> With a controller, holding the friendly-targeting shoulder turns the D-pad into your party: up is party 1, right party 2, down party 3, left party 4. But healers watch health bars, not the crossbar's portraits, and the frames sit in a column - so you have to work out which direction the dropping bar is. This addon moves each member's frame to where its button is: the bar you see dropping is the direction you press.</p>
 
 <h3>What it does</h3>
 <ul>
-<li><strong>(Feature):</strong> (what the player sees or gets)</li>
+<li><strong>Lays your party frames out as a cross:</strong> party 1 up, party 2 right, party 3 down, party 4 left - the slots the game gives the D-pad, whoever joined first.</li>
+<li><strong>Works with the party frames you use:</strong> Blizzard's own (raid-style, with you in the middle, or the classic ones) and unit frame addons whose party frames are built on Blizzard's group headers, such as Forever Unit Frames. It finds them by itself.</li>
+<li><strong>Holds through combat:</strong> someone joining or leaving mid-fight goes straight to their place.</li>
+<li><strong>Keeps your frames' own look and spacing</strong>, with room beside each one for its buffs and debuffs.</li>
 </ul>
 
 <h3>How to use it</h3>
 <ul>
-<li><code>/partydpad</code> says whether it's on; <code>/partydpad on</code> / <code>/partydpad off</code>.</li>
+<li>In <strong>Settings &gt; Gamepad</strong>, turn on <strong>party targeting</strong>: holding the friendly-targeting shoulder then makes the D-pad pick party members.</li>
+<li>Join a party: your party frames form the cross. Move them as you always do - Edit Mode for Blizzard's, your frame addon's movers for its own.</li>
+<li>To see the whole cross without a full group, open Edit Mode with Blizzard's raid-style party frames.</li>
 </ul>
 
-<h3>Notes</h3>
+<h3>Options</h3>
 <ul>
-<li>For World of Warcraft (Interface 16001).</li>
+<li><code>/dpadparty</code> says whether it's on</li>
+<li><code>/dpadparty on</code> / <code>/dpadparty off</code></li>
+<li><code>/dpadparty gap 20</code> sets the room between the frames side by side (0-400); <code>/dpadparty gap reset</code> goes back to each kind of frame's own (60 for unit frame addons, whose buffs and debuffs sit beside the frames; less for Blizzard's)</li>
+<li><code>/dpadparty debug</code> shows, every 10 seconds, what moved your party frames - handy for a bug report</li>
+</ul>
+
+<h3>Good to know</h3>
+<ul>
+<li>Made for <strong>WoW: Forever</strong>. Tested with Forever Unit Frames and with Blizzard's raid-style party frames.</li>
+<li>In a raid your frames are left as they are: there the D-pad moves around the raid frames instead.</li>
+<li>Unit frame addons that build their party frames another way aren't covered yet. Say which one on <a href="https://github.com/sememtac/DpadPartyFrames/issues">GitHub</a>.</li>
+<li>Your frame addon's mover (or Edit Mode's box) still shows the party as a column; the frames themselves form the cross.</li>
+<li>With Blizzard's party frames, someone joining or leaving mid-fight can show the old column for a moment before the cross comes back.</li>
+<li>After <code>/dpadparty off</code>, Blizzard's party frames keep the cross until the party changes or you <code>/reload</code>.</li>
 </ul>
 
 <h3>Links</h3>
 <ul>
-<li>Source and issues: <a href="https://github.com/sememtac/PartyDpadLayout">github.com/sememtac/PartyDpadLayout</a></li>
+<li>Source and issues: <a href="https://github.com/sememtac/DpadPartyFrames">github.com/sememtac/DpadPartyFrames</a></li>
 </ul>
 
 <h3>Buy me a coffee</h3>
